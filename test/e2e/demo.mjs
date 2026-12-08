@@ -1,14 +1,33 @@
 // Records the README demo (docs/demo.mp4 + docs/demo.gif) in a real, isolated
 // VS Code, set up like vscode.mjs: the demo paper (test/fixtures/demo) in
-// LaTeX Workshop's viewer → ✎ → marks with notes → Export → the files Claude
-// Code gets. A drawn cursor and captions are added to the workbench DOM; the
-// window is captured with the DevTools screencast and encoded with ffmpeg.
+// LaTeX Workshop's viewer → ✎ → marks with notes → Export → the reference is
+// pasted into Claude Code, running in a VS Code terminal → Claude Code edits the
+// figure script and the .tex file and rebuilds → LaTeX Workshop shows the new
+// PDF. A drawn cursor and captions are added to the workbench DOM; the window is
+// captured with the DevTools screencast and encoded with ffmpeg. Claude Code's
+// working time is sped up in the video when it is long (with an "N× speed" badge).
+// The demo figure has flaws to mark up: the legend in (a) covers the curves, and
+// (b) uses other colours than (a). Nothing in the demo files says so: Claude Code
+// learns it from the marks.
 //
-//   npm run package && node test/e2e/demo.mjs [--keep] [--no-encode | --encode-only]
+//   npm run package && node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]
 //
-// Needs ffmpeg on PATH and a local LaTeX Workshop (copied like in vscode.mjs).
-// The workspace path is visible in the video (the exported file list), so it
-// defaults to a neutral folder: DEMO_WS (C:\vl-demo\paper on Windows).
+// Needs ffmpeg, a local LaTeX Workshop (copied like in vscode.mjs), Claude Code
+// (`claude` on PATH, logged in) and, for Claude's rebuild, pdflatex and Python
+// with matplotlib: on PATH, or in .tools/tinytex and .tools/demo-py (CLAUDE.md).
+//
+// Claude Code runs for real, on your account (one session, usually under a minute), from
+// an isolated config folder in the work folder (CLAUDE_CONFIG_DIR: none of your
+// settings, CLAUDE.md, plugins, MCP servers or history, nothing written to
+// ~/.claude). It gets your current access token through the environment
+// (CLAUDE_CODE_OAUTH_TOKEN; set that variable yourself, e.g. from
+// `claude setup-token`, to use another one). Edits and commands are allowed
+// without prompts: the workspace is a throwaway copy.
+// --check starts Claude Code, saves preroll.png and preroll.txt in the work
+// folder and stops, without sending a prompt.
+//
+// The workspace path is visible in the video, so it defaults to a neutral
+// folder: DEMO_WS (C:\vl-demo\paper on Windows).
 // Don't touch the mouse over the window while it records.
 
 import { execFileSync } from 'node:child_process';
@@ -24,6 +43,7 @@ import {
   connect,
   copyLocalExtension,
   docToPage,
+  CODE_DIR,
   launchCode,
   log,
   lwViewerFrame,
@@ -41,16 +61,80 @@ const WORK = process.env.E2E_DIR ?? path.join(os.tmpdir(), 'visual-link-demo');
 const UD = path.join(WORK, 'user-data');
 const EXT = path.join(WORK, 'extensions');
 const FRAMES = path.join(WORK, 'frames');
+const CLAUDE_DIR = path.join(WORK, 'claude-config'); // CLAUDE_CONFIG_DIR of the demo's Claude Code
+const EVENTS = path.join(WORK, 'claude-events.txt'); // its Stop hook appends here
 const WS = process.env.DEMO_WS ?? (process.platform === 'win32' ? 'C:\\vl-demo\\paper' : '/tmp/vl-demo/paper');
+const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'demo');
 const OUT = path.join(ROOT, 'docs');
 const PORT = 9335;
 const W = 1360; // window content size in CSS px (the window is forced to 1x); the annotator toolbar fits in one row
 const H = 850;
+const PANEL_W = 660; // Claude Code's terminal, in the panel on the right
+const FAST_SECONDS = 25; // a longer Claude Code session is shown in this long (≤ 31 s: real time)
+const REQUEST = 'Please make these changes and rebuild the PDF.';
 const FIXTURE_PREFIX = '/work/paper/./'; // SyncTeX input prefix in the fixture
+
+// pdflatex and Python with matplotlib for Claude's rebuild (TinyTeX + a venv, see CLAUDE.md)
+const TOOL_DIRS = [path.join(ROOT, '.tools', 'tinytex', 'bin', 'windows'), path.join(ROOT, '.tools', 'demo-py', 'Scripts')].filter((d) =>
+  fs.existsSync(d),
+);
+const PATH_KEY = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+const TOOL_ENV = { [PATH_KEY]: [...TOOL_DIRS, process.env[PATH_KEY]].join(path.delimiter) };
+// On Windows, Claude Code's Bash tool starts from the registry PATH (+ ~/.bashrc), not
+// the PATH it inherits; a SessionStart hook adds the tools through $CLAUDE_ENV_FILE.
+const ENV_SH = path.join(WORK, 'claude-path.sh');
+const posixPath = (p) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+
+// The terminal runs PowerShell without your profile (conda, prompt themes…), so it
+// loads VS Code's shell integration itself: Visual Link sees `claude` running there.
+function shellIntegrationScript() {
+  const rel = path.join('resources', 'app', 'out', 'vs', 'workbench', 'contrib', 'terminal', 'common', 'scripts', 'shellIntegration.ps1');
+  const dirs = ['', ...fs.readdirSync(CODE_DIR)].map((d) => path.join(CODE_DIR, d, rel));
+  const found = dirs.find((f) => fs.existsSync(f));
+  if (!found) throw new Error(`VS Code's shellIntegration.ps1 not found under ${CODE_DIR}`);
+  return found;
+}
 
 // ------------------------------------------------------------------ setup
 
-function setup() {
+function checkTools() {
+  const run = (cmd, a) => execFileSync(cmd, a, { env: { ...process.env, ...TOOL_ENV }, stdio: 'pipe', timeout: 60000 }).toString();
+  try {
+    run('pdflatex', ['--version']);
+  } catch {
+    throw new Error('pdflatex not found: put TinyTeX in .tools/tinytex (see CLAUDE.md) or a TeX distribution on PATH');
+  }
+  try {
+    run('python', ['-c', 'import matplotlib, numpy']);
+  } catch {
+    throw new Error('Python with matplotlib not found: make the .tools/demo-py venv (see CLAUDE.md)');
+  }
+  try {
+    return run('claude', ['--version']).trim().split(/\s/)[0];
+  } catch {
+    throw new Error('Claude Code (claude) not found on PATH');
+  }
+}
+
+/** The access token of the logged-in Claude Code, for the demo's isolated instance (never printed). */
+function claudeToken() {
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), '.credentials.json');
+  let oauth;
+  try {
+    oauth = JSON.parse(fs.readFileSync(file, 'utf8')).claudeAiOauth;
+  } catch {
+    oauth = undefined;
+  }
+  if (!oauth?.accessToken) throw new Error('Claude Code is not logged in here: run claude and /login, or set CLAUDE_CODE_OAUTH_TOKEN');
+  const min = (oauth.expiresAt - Date.now()) / 60000;
+  if (!(min > 25)) {
+    throw new Error(`Claude Code's access token expires in ${Math.round(min)} min: record once Claude Code has refreshed it, or set CLAUDE_CODE_OAUTH_TOKEN`);
+  }
+  return oauth.accessToken;
+}
+
+function setup(claudeVersion) {
   fs.rmSync(WORK, { recursive: true, force: true });
   fs.rmSync(WS, { recursive: true, force: true });
   fs.mkdirSync(path.join(UD, 'User'), { recursive: true });
@@ -58,11 +142,22 @@ function setup() {
   fs.mkdirSync(FRAMES, { recursive: true });
   fs.mkdirSync(path.join(WS, 'figures'), { recursive: true });
 
-  const fx = path.join(ROOT, 'test', 'fixtures', 'demo');
-  for (const f of ['paper.tex', 'paper.pdf', 'make_figure.py']) fs.copyFileSync(path.join(fx, f), path.join(WS, f));
-  fs.copyFileSync(path.join(fx, 'figures', 'cycling.png'), path.join(WS, 'figures', 'cycling.png'));
-  fs.writeFileSync(path.join(WS, 'CLAUDE.md'), '# Paper\n\nFigures are made by make_figure.py; build with pdflatex -synctex=1.\n');
-  const sync = zlib.gunzipSync(fs.readFileSync(path.join(fx, 'paper.synctex.gz'))).toString('utf8');
+  for (const f of ['paper.tex', 'paper.pdf', 'make_figure.py']) fs.copyFileSync(path.join(FIXTURES, f), path.join(WS, f));
+  fs.copyFileSync(path.join(FIXTURES, 'figures', 'cycling.png'), path.join(WS, 'figures', 'cycling.png'));
+  fs.writeFileSync(
+    path.join(WS, 'CLAUDE.md'),
+    [
+      '# Paper',
+      '',
+      '- `python make_figure.py` writes `figures/cycling.png`.',
+      '- Build the PDF with `pdflatex -synctex=1 -interaction=nonstopmode paper.tex`, twice.',
+      '- `.visual-link/` holds my annotated pages: read the `.md` notes and look at the `.png` before editing.',
+      '  Numbered marks in the image match the numbered notes.',
+      '- Change files with the Edit tool (not scripts), so I can follow each diff.',
+      '',
+    ].join('\n'),
+  );
+  const sync = zlib.gunzipSync(fs.readFileSync(path.join(FIXTURES, 'paper.synctex.gz'))).toString('utf8');
   fs.writeFileSync(path.join(WS, 'paper.synctex.gz'), zlib.gzipSync(sync.split(FIXTURE_PREFIX).join(WS.replace(/\\/g, '/') + '/./')));
 
   fs.writeFileSync(
@@ -74,8 +169,10 @@ function setup() {
         'workbench.tips.enabled': false,
         'workbench.layoutControl.enabled': false,
         'workbench.editor.enablePreview': false,
+        'workbench.editor.empty.hint': 'hidden',
         'workbench.editorAssociations': { '*.pdf': 'latex-workshop-pdf-hook' },
         'workbench.secondarySideBar.defaultVisibility': 'hidden',
+        'workbench.panel.defaultLocation': 'right',
         'window.menuStyle': 'custom',
         'window.restoreWindows': 'none',
         'window.commandCenter': false,
@@ -88,15 +185,64 @@ function setup() {
         'git.enabled': false,
         'chat.disableAIFeatures': true,
         'editor.minimap.enabled': false,
-        'editor.wordWrap': 'on',
-        'editor.stickyScroll.enabled': false,
-        'editor.scrollBeyondLastLine': false,
         'breadcrumbs.enabled': false,
+        'terminal.integrated.profiles.windows': {
+          PowerShell: { path: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NoExit', '-Command', `. '${shellIntegrationScript()}'`] },
+        },
+        'terminal.integrated.defaultProfile.windows': 'PowerShell',
+        'terminal.integrated.gpuAcceleration': 'off', // DOM renderer: the script reads the terminal text
+        'terminal.integrated.fontSize': 13,
+        'terminal.integrated.stickyScroll.enabled': false,
+        'terminal.integrated.suggest.enabled': false,
+        'terminal.integrated.enablePersistentSessions': false,
         'latex-workshop.view.pdf.viewer': 'tab',
-        'latex-workshop.latex.autoBuild.run': 'never',
+        'latex-workshop.latex.autoBuild.run': 'never', // Claude Code builds
         'latex-workshop.message.update.show': false,
         'visualLink.retentionDays': 0,
         'visualLink.latestFile': '', // no "/vl skill" offer in the video
+      },
+      null,
+      1,
+    ),
+  );
+
+  // Claude Code's own config: model, no prompts in a throwaway folder, the tools on
+  // its Bash PATH, a Stop hook that tells the script it is done, no first-run screens.
+  fs.mkdirSync(CLAUDE_DIR, { recursive: true });
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$VL_DEMO_EVENTS"' }] }] };
+  if (TOOL_DIRS.length) {
+    fs.writeFileSync(ENV_SH, `export PATH="${TOOL_DIRS.map(posixPath).join(':')}:$PATH"\n`);
+    hooks.SessionStart = [{ hooks: [{ type: 'command', command: 'cat "$VL_DEMO_ENV_SH" >> "$CLAUDE_ENV_FILE"' }] }];
+  }
+  fs.writeFileSync(
+    path.join(CLAUDE_DIR, 'settings.json'),
+    JSON.stringify(
+      {
+        model: process.env.DEMO_MODEL ?? 'opus',
+        // accept-edits mode (the footer shows it) instead of the default auto mode; the allow
+        // list already lets every tool run without asking. CLAUDE.md asks for Edit-tool changes,
+        // so the video shows diffs (otherwise Claude may apply them all in one Python script).
+        permissions: { allow: ['Bash', 'PowerShell', 'Edit', 'Write'], defaultMode: 'acceptEdits' },
+        hooks,
+        spinnerTipsEnabled: false,
+      },
+      null,
+      1,
+    ),
+  );
+  const trusted = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true };
+  fs.writeFileSync(
+    path.join(CLAUDE_DIR, '.claude.json'),
+    JSON.stringify(
+      {
+        hasCompletedOnboarding: true,
+        theme: 'dark',
+        lastReleaseNotesSeen: claudeVersion,
+        lastClawdEntranceVersion: claudeVersion, // no mascot animation
+        hasSeenAutoDefaultNotice: true, // no "auto mode is now the default" notice
+        autoModeOptInDismissed: true, // no "make auto mode your default?" (startClaude declines it otherwise)
+        officialMarketplaceAutoInstallAttempted: true, // no plugin marketplace download
+        projects: { [WS.replace(/\\/g, '/')]: trusted, [WS]: trusted },
       },
       null,
       1,
@@ -107,6 +253,24 @@ function setup() {
   if (!vsix) throw new Error('package first: npm run package');
   codeCli(['--user-data-dir', UD, '--extensions-dir', EXT, '--install-extension', path.join(ROOT, 'dist-vsix', vsix), '--force'], { stdio: 'pipe' });
   if (!copyLocalExtension(EXT, 'james-yu.latex-workshop')) throw new Error('the demo needs LaTeX Workshop installed in your VS Code');
+}
+
+/** Environment of the demo's VS Code, inherited by its terminal and the Claude Code in it. */
+function claudeEnv(token) {
+  return {
+    ...TOOL_ENV,
+    CLAUDE_CONFIG_DIR: CLAUDE_DIR,
+    CLAUDE_CODE_OAUTH_TOKEN: token,
+    CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: '1', // it would install its VS Code extension with your own `code`
+    CLAUDE_CODE_AUTO_CONNECT_IDE: 'false',
+    ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: '1',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_AUTOUPDATER: '1',
+    VL_DEMO_EVENTS: EVENTS.replace(/\\/g, '/'),
+    VL_DEMO_ENV_SH: ENV_SH.replace(/\\/g, '/'),
+  };
 }
 
 /** Size the window so its content is W x H CSS px (Windows; physical px = CSS px at 1x). */
@@ -152,6 +316,71 @@ async function sizeWindow(page, pid) {
     outer = { w: outer.w + (W - inner.w), h: outer.h + (H - inner.h) };
   }
   return page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio }));
+}
+
+// ------------------------------------------------------------------ the terminal with Claude Code
+
+/** Visible lines of the terminal in the panel (DOM renderer). */
+const termLines = (page) =>
+  page.evaluate(() => [...document.querySelectorAll('.part.panel .terminal-wrapper.active .xterm-rows > div')].map((d) => d.textContent ?? ''));
+
+const panelBox = (page) =>
+  page.evaluate(() => {
+    const p = document.querySelector('.part.panel');
+    const r = p?.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : undefined;
+  });
+
+/** Start `claude` in a new terminal (panel on the right) and wait for its prompt. */
+async function startClaude(page) {
+  await runCommand(page, 'Terminal: Create New Terminal');
+  await waitFor(async () => (await termLines(page)).some((l) => /PS [A-Za-z]:\\[^>]*>/.test(l)), 'PowerShell prompt', 60000, 500);
+  await page.keyboard.type('claude', { delay: 20 });
+  await page.keyboard.press('Enter');
+  let quiet = 0;
+  return waitFor(
+    async () => {
+      const lines = await termLines(page);
+      const text = lines.join('\n');
+      if (/trust the files|Do you trust/i.test(text)) {
+        await page.keyboard.press('Enter'); // folder trust, should the pre-seeded config not cover it
+        await sleep(1500);
+        quiet = 0;
+        return undefined;
+      }
+      if (/Make auto mode your default|Esc to decline/i.test(text)) {
+        await page.keyboard.press('Escape'); // keep accept-edits mode
+        await sleep(1500);
+        quiet = 0;
+        return undefined;
+      }
+      // the empty input line (not a menu's "❯ option"), stable for 2 s: no dialog came up meanwhile
+      quiet = lines.some((l) => /^❯\s*$/.test(l)) && /Claude Code v/.test(text) ? quiet + 1 : 0;
+      return quiet >= 4 ? text : undefined;
+    },
+    'Claude Code prompt',
+    90000,
+    500,
+  );
+}
+
+/** Drag the sash between the editors and the panel so the panel is `width` px wide. */
+async function setPanelWidth(page, width) {
+  const p = await panelBox(page);
+  if (!p) throw new Error('the panel is not visible');
+  const sash = await page.evaluate((left) => {
+    const s = [...document.querySelectorAll('.monaco-sash.vertical')]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.height > 200 && Math.abs(r.x + r.width / 2 - left) < 6)[0];
+    return s && { x: s.x + s.width / 2, y: s.y + s.height / 2 };
+  }, p.x);
+  if (!sash) throw new Error('no sash at the panel edge');
+  await page.mouse.move(sash.x, sash.y);
+  await page.mouse.down();
+  await page.mouse.move(W - width, sash.y, { steps: 10 });
+  await page.mouse.up();
+  await sleep(500);
+  return panelBox(page);
 }
 
 // ------------------------------------------------------------------ overlay: cursor, clicks, captions
@@ -257,6 +486,7 @@ async function startRecording(page) {
   const cdp = await page.context().newCDPSession(page);
   const frames = [];
   const writes = [];
+  const marks = {};
   let resized;
   cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
     const file = `f${String(frames.length).padStart(5, '0')}.png`;
@@ -269,13 +499,17 @@ async function startRecording(page) {
   });
   await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
   return {
+    /** Remember a moment (same clock as the frame timestamps). */
+    mark(name) {
+      marks[name] = Date.now() / 1000;
+    },
     async stop() {
       // one last frame so the final hold is long enough
       await sleep(300);
       await cdp.send('Page.stopScreencast').catch(() => {});
       await Promise.all(writes);
       frames.push({ ...frames.at(-1), t: Date.now() / 1000 + 0.5, hold: true });
-      fs.writeFileSync(path.join(FRAMES, 'frames.json'), JSON.stringify(frames));
+      fs.writeFileSync(path.join(FRAMES, 'frames.json'), JSON.stringify({ frames, marks }));
       // Something outside the script (a click on the window, Win+Up…) resized it.
       if (resized) throw new Error(`the window changed size during the recording (${resized}); record again`);
       return frames;
@@ -288,21 +522,42 @@ function ffmpeg(argv) {
 }
 
 function encode() {
-  const frames = JSON.parse(fs.readFileSync(path.join(FRAMES, 'frames.json'), 'utf8'));
+  const data = JSON.parse(fs.readFileSync(path.join(FRAMES, 'frames.json'), 'utf8'));
+  const frames = Array.isArray(data) ? data : data.frames;
+  const { fastStart, fastEnd } = Array.isArray(data) ? {} : data.marks;
+  // A long Claude Code session plays faster, so it takes about FAST_SECONDS, with an
+  // "N× speed" badge over exactly that stretch. Short ones play in real time.
+  let factor = fastStart && fastEnd ? (fastEnd - fastStart) / FAST_SECONDS : 1;
+  if (!(factor > 1.25)) factor = 1;
+  else log(`Claude Code worked ${(fastEnd - fastStart).toFixed(0)} s: shown ${factor.toFixed(1)}x faster`);
+  const speed = (t) => (factor > 1 && t >= fastStart && t < fastEnd ? factor : 1);
   let list = 'ffconcat version 1.0\n';
+  let out = 0;
+  let badgeFrom;
+  let badgeTo;
   for (let i = 0; i < frames.length - 1; i++) {
-    const d = Math.max(0.001, frames[i + 1].t - frames[i].t);
+    if (factor > 1 && badgeFrom === undefined && frames[i].t >= fastStart) badgeFrom = out;
+    if (factor > 1 && badgeTo === undefined && frames[i].t >= fastEnd) badgeTo = out;
+    const d = Math.max(0.001, (frames[i + 1].t - frames[i].t) / speed(frames[i].t));
+    out += d;
     list += `file '${frames[i].file}'\nduration ${d.toFixed(4)}\n`;
   }
   list += `file '${frames.at(-1).file}'\n`;
   fs.writeFileSync(path.join(FRAMES, 'list.txt'), list);
+  const font = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts', 'segoeuib.ttf').replace(/\\/g, '/').replace(':', '\\:');
+  const label = factor >= 3 ? `${Math.round(factor)}` : factor.toFixed(1);
+  const badge =
+    factor > 1
+      ? `drawtext=fontfile='${font}':text='${label}× speed':fontsize=17:fontcolor=0x111111:box=1:boxcolor=0xFFB000@0.95:boxborderw=8:` +
+        `x=w-tw-24:y=7:enable='between(t,${badgeFrom ?? 0},${badgeTo ?? out})',`
+      : '';
   fs.mkdirSync(OUT, { recursive: true });
   const mp4 = path.join(OUT, 'demo.mp4');
   const gif = path.join(OUT, 'demo.gif');
-  ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'list.txt', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-movflags', '+faststart', mp4]);
+  ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'list.txt', '-vf', `${badge}fps=30,format=yuv420p`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-movflags', '+faststart', mp4]);
   ffmpeg([
     '-f', 'concat', '-safe', '0', '-i', 'list.txt',
-    '-vf', 'fps=12,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle',
+    '-vf', `${badge}fps=12,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`,
     '-loop', '0', gif,
   ]);
   for (const f of [mp4, gif]) log(`${path.relative(ROOT, f)}: ${(fs.statSync(f).size / 1e6).toFixed(2)} MB`);
@@ -310,7 +565,7 @@ function encode() {
 
 // ------------------------------------------------------------------ the demo
 
-async function demo(page, lw) {
+async function demo(page, lw, rec) {
   let mouse = { x: W * 0.62, y: H * 0.45 };
   const overlay = (fn, ...a) => page.evaluate(([f, b]) => window.__demo[f](...b), [fn, a]);
   const caption = (text) => overlay('caption', text);
@@ -350,6 +605,33 @@ async function demo(page, lw) {
     await overlay('press', false);
   };
   const type = (text, delay = 30) => page.keyboard.type(text, { delay });
+  const editorBox = () => page.locator('.editor-group-container.active .editor-container').first().boundingBox();
+  /** Evaluate `fn(arg)` in LaTeX Workshop's viewer frame (found again if it was replaced). */
+  const viewer = async (fn, arg) => {
+    try {
+      return await lw.evaluate(fn, arg);
+    } catch {
+      lw = await lwViewerFrame(page);
+      return lw.evaluate(fn, arg);
+    }
+  };
+  /** Wheel-scroll LaTeX Workshop's viewer so `y` pt of page `n` is at the top. */
+  const scrollViewer = async (n, y) => {
+    const ed = await editorBox();
+    await moveTo(ed.x + ed.width * 0.55, ed.y + ed.height * 0.55, 500);
+    const dy = await viewer(
+      ([i, top]) => {
+        const v = window.PDFViewerApplication.pdfViewer;
+        return v.getPageView(i - 1).div.offsetTop + (top * v.currentScale * 96) / 72 - document.getElementById('viewerContainer').scrollTop;
+      },
+      [n, y],
+    );
+    const notches = Math.max(1, Math.round(Math.abs(dy) / 100));
+    for (let i = 0; i < notches; i++) {
+      await page.mouse.wheel(0, dy / notches);
+      await sleep(55);
+    }
+  };
 
   await overlay('move', mouse.x, mouse.y);
   await sleep(500);
@@ -357,17 +639,7 @@ async function demo(page, lw) {
   // 1. the paper in LaTeX Workshop's viewer: scroll to the top of page 2
   await caption('A LaTeX paper in LaTeX Workshop’s PDF viewer');
   await sleep(1800);
-  const ed = await page.locator('.editor-group-container.active .editor-container').first().boundingBox();
-  await moveTo(ed.x + ed.width * 0.58, ed.y + ed.height * 0.55, 600);
-  const scroll = await lw.evaluate(() => {
-    const c = document.getElementById('viewerContainer');
-    return window.PDFViewerApplication.pdfViewer.getPageView(1).div.offsetTop - 6 - c.scrollTop;
-  });
-  const notches = Math.max(1, Math.round(scroll / 100));
-  for (let i = 0; i < notches; i++) {
-    await page.mouse.wheel(0, scroll / notches);
-    await sleep(55);
-  }
+  await scrollViewer(2, -4.5);
   await sleep(1300); // LaTeX Workshop reports its position on 'scrollend'
 
   // 2. ✎ opens that page
@@ -426,52 +698,66 @@ async function demo(page, lw) {
   await caption('Highlight text: the notes quote it and give its LaTeX line');
   await mark('highlighter', [88, 384.5], [523, 384.5], 1000, 'Too long: split this sentence in two');
 
-  // 6. request + export
-  await caption('Optional: one request for the whole page');
-  await clickOn(f.locator('textarea.instruction'));
-  await type('Fix the figure script and the text, then recompile.', 30);
-  await sleep(700);
+  // 6. export: the reference goes into Claude Code's prompt (the terminal opens on the right)
   await caption('Export for Claude (Ctrl+Enter)');
   await clickOn(f.locator('aside.sidebar button.export'));
   await waitFor(async () => /Saved/.test((await f.locator('.toast').allTextContents()).join(' ')), 'export toast', 20000);
-  await caption('Saved: the marked-up page + notes; the reference is on the clipboard');
-  await sleep(3000);
+  await waitFor(async () => /visual-link|\[Image #\d|\[Pasted text/.test((await termLines(page)).join('\n')), 'reference in Claude Code’s prompt', 15000);
+  await caption('The marked-up page and its notes are pasted into Claude Code');
+  const ed0 = await editorBox();
+  await moveTo(ed0.x + ed0.width * 0.5, ed0.y + ed0.height * 0.45, 600); // out of the terminal
+  await sleep(2400);
 
-  // 7. what Claude Code gets (Quick Open skips .visual-link: its .gitignore ignores everything)
-  const files = fs.readdirSync(path.join(WS, '.visual-link'));
-  const png = files.find((x) => /_p2\.png$/.test(x));
-  const md = files.find((x) => /\.md$/.test(x));
-  if (!png || !md) throw new Error(`export files missing: ${files.join(', ')}`);
-  await caption('The files land in .visual-link/ in your project');
-  await runCommand(page, 'Visual Link: Reveal Output Folder');
-  const row = (name) => page.locator('.explorer-folders-view .monaco-list-row', { hasText: name }).first();
-  await row(md).waitFor({ state: 'visible', timeout: 10000 });
+  // 7. the request; Claude Code works (sped up in the video if long) while the PDF stays in view
+  await caption('Add a request and press Enter');
+  await type(REQUEST, 40);
+  await sleep(700);
+  await page.keyboard.press('Enter');
   await sleep(1200);
-  await caption('Claude Code gets the page with numbered marks…');
-  await clickOn(row(png));
-  await sleep(1800);
-  await caption('…and the notes: each mark in words, with its LaTeX line and figure file');
-  const r = await row(md).boundingBox();
-  await moveTo(r.x + r.width / 2, r.y + r.height / 2);
-  await sleep(150);
-  await overlay('click', mouse.x, mouse.y);
-  await page.mouse.click(mouse.x, mouse.y, { button: 'right' });
-  const openSide = page.locator('.monaco-menu .action-item', { hasText: 'Open to the Side' }).first();
-  await openSide.waitFor({ state: 'visible', timeout: 5000 });
-  await sleep(500);
-  await clickOn(openSide);
+  await caption('Claude Code reads the notes, edits make_figure.py and paper.tex, and rebuilds the PDF');
+  const tab = page.locator('.tabs-container .tab', { hasText: 'p. 2' }).first();
+  await clickOn(tab.locator('.tab-actions .action-label').first()); // close the annotator: LaTeX Workshop's viewer is under it
   await sleep(1200);
-  await page.keyboard.press('Control+B'); // hide the Explorer again
-  await sleep(2800);
-  const notesEd = await page.locator('.editor-group-container.active .editor-container').first().boundingBox();
-  await moveTo(notesEd.x + notesEd.width * 0.6, notesEd.y + notesEd.height * 0.6, 500);
-  for (let i = 0; i < 9; i++) {
-    await page.mouse.wheel(0, 100); // to the end: the numbered notes
-    await sleep(70);
+  const before = await viewer(() => window.PDFViewerApplication.pdfDocument.fingerprints[0]);
+  await scrollViewer(2, 52);
+  await sleep(600);
+  rec.mark('fastStart');
+  const t1 = Date.now();
+  let prompts = 0;
+  for (;;) {
+    if (fs.existsSync(EVENTS) && /stop/.test(fs.readFileSync(EVENTS, 'utf8'))) break;
+    if (Date.now() - t1 > 15 * 60e3) throw new Error('Claude Code did not finish within 15 minutes');
+    const text = (await termLines(page)).join('\n');
+    if (/Do you want to (proceed|make this edit|create)/.test(text) && prompts < 10) {
+      // not expected (edits and commands are allowed in its settings): accept
+      prompts++;
+      log('answering a permission prompt:', text.split('\n').filter((l) => l.trim()).slice(-8).join(' | '));
+      await page.locator('.part.panel .xterm-screen').first().click({ position: { x: 40, y: 40 } });
+      await page.keyboard.press('Enter');
+      await sleep(1500);
+    }
+    await sleep(500);
   }
-  await sleep(4200);
-  await caption('Paste it into Claude Code, or type /vl. Works over Remote-SSH too.');
-  await sleep(3600);
+  rec.mark('fastEnd');
+  log(`Claude Code finished after ${((Date.now() - t1) / 1000).toFixed(0)} s`);
+
+  // 8. the result
+  await waitFor(
+    async () => (await viewer(() => window.PDFViewerApplication.pdfDocument?.fingerprints?.[0])) !== before,
+    'LaTeX Workshop to reload the rebuilt PDF',
+    30000,
+  );
+  await caption('Done. LaTeX Workshop reloads the rebuilt PDF');
+  await sleep(3800);
+  await clickOn(page.locator('.part.panel [aria-label^="Hide Panel"]').first());
+  const ed1 = await editorBox(); // off the editor's title buttons, which now sit under the cursor
+  await moveTo(ed1.x + ed1.width * 0.5, ed1.y + ed1.height * 0.45, 500);
+  await sleep(700);
+  await scrollViewer(2, 50);
+  await caption('The rebuilt page, with all three changes');
+  await sleep(5200);
+  await caption('Claude Code in another terminal? Paste the reference or type /vl. Works over Remote-SSH too.');
+  await sleep(3800);
 }
 
 // ------------------------------------------------------------------ main
@@ -481,11 +767,18 @@ if (args.has('--encode-only')) {
   process.exit(0);
 }
 
-setup();
+const claudeVersion = checkTools();
+const token = claudeToken();
+setup(claudeVersion);
 const savedClipboard = saveClipboard();
-const proc = launchCode([WS, '--user-data-dir', UD, '--extensions-dir', EXT, '--force-device-scale-factor=1', '--disable-features=CalculateNativeWinOcclusion'], PORT);
+const proc = launchCode(
+  [WS, '--user-data-dir', UD, '--extensions-dir', EXT, '--force-device-scale-factor=1', '--disable-features=CalculateNativeWinOcclusion'],
+  PORT,
+  claudeEnv(token),
+);
 let browser;
 let failed = false;
+let recorded = false;
 try {
   let page;
   ({ browser, page } = await connect(PORT));
@@ -502,25 +795,79 @@ try {
   await quickOpen(page, 'paper.pdf');
   const lw = await lwViewerFrame(page);
   await runCommand(page, 'View: Close Primary Side Bar');
-  await lw.evaluate(() => {
-    window.PDFViewerApplication.page = 1;
-  });
-  await runCommand(page, 'Notifications: Clear All Notifications');
+
+  // Claude Code in a terminal on the right, started before the recording
+  const prompt = await startClaude(page);
+  const panel = await setPanelWidth(page, PANEL_W);
+  log(`Claude Code is ready; panel ${Math.round(panel.width)}x${Math.round(panel.height)}`);
   await sleep(1500);
-  await installOverlay(page);
-  const rec = await startRecording(page);
-  await demo(page, lw);
-  const frames = await rec.stop();
-  log(`${frames.length} frames, ${(frames.at(-1).t - frames[0].t).toFixed(1)} s`);
+  if (args.has('--check')) {
+    await page.screenshot({ path: path.join(WORK, 'preroll.png') });
+    fs.writeFileSync(path.join(WORK, 'preroll.txt'), (await termLines(page)).join('\n'));
+    const actions = await page.evaluate(() =>
+      [...document.querySelectorAll('.part.panel .composite.title [aria-label]')].map((e) => `${e.getAttribute('aria-label')} <${e.className}>`),
+    );
+    log('panel actions:', actions.join(' | '));
+    const decorations = await page.evaluate(() => document.querySelectorAll('.part.panel .terminal-command-decoration').length);
+    log(`shell integration: ${decorations} command decoration(s)`);
+    const envDir = path.join(CLAUDE_DIR, 'session-env');
+    for (const f of fs.existsSync(envDir) ? fs.readdirSync(envDir, { recursive: true }) : []) {
+      const p = path.join(envDir, String(f));
+      if (fs.statSync(p).isFile()) log(`session env ${f}: ${fs.readFileSync(p, 'utf8').trim()}`);
+    }
+    log(`--check: ${path.join(WORK, 'preroll.png')} and preroll.txt (${prompt.length} chars)`);
+  } else {
+    // hide the panel; the export shows it again
+    await page.locator('.part.panel [aria-label^="Hide Panel"]').first().click();
+    await sleep(800);
+    if (await panelBox(page)) throw new Error('the panel is still visible');
+    await lw.evaluate(() => {
+      window.PDFViewerApplication.page = 1;
+    });
+    await runCommand(page, 'Notifications: Clear All Notifications');
+    await sleep(1500);
+    await installOverlay(page);
+    const rec = await startRecording(page);
+    await demo(page, lw, rec);
+    const frames = await rec.stop();
+    recorded = true;
+    log(`${frames.length} frames, ${(frames.at(-1).t - frames[0].t).toFixed(1)} s`);
+  }
 } catch (e) {
   failed = true;
   log('ERROR', e.stack ?? e);
+  const page = browser?.contexts().flatMap((c) => c.pages()).find((p) => /workbench/.test(p.url()));
+  if (page) {
+    await page.screenshot({ path: path.join(WORK, 'error.png') }).catch(() => {});
+    const dom = await page
+      .evaluate(() => ({
+        panel: document.querySelector('.part.panel')?.className,
+        terminals: [...document.querySelectorAll('.terminal-wrapper')].map((t) => t.className),
+        rows: [...document.querySelectorAll('.xterm-rows > div')].map((d) => d.textContent).filter((s) => s.trim()).slice(-12),
+        canvases: document.querySelectorAll('.xterm canvas').length,
+      }))
+      .catch(() => undefined);
+    log('state:', JSON.stringify(dom), `(screenshot: ${path.join(WORK, 'error.png')})`);
+  }
 } finally {
   await browser?.close().catch(() => {});
-  proc.kill();
+  try {
+    execFileSync('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'pipe' }); // VS Code, its terminal and Claude Code
+  } catch {
+    proc.kill();
+  }
   restoreClipboard(savedClipboard);
   await sleep(1500);
-  if (!args.has('--keep')) {
+  // what Claude Code changed and said, for review (kept with --keep)
+  const session = fs.existsSync(path.join(CLAUDE_DIR, 'projects'))
+    ? fs.readdirSync(path.join(CLAUDE_DIR, 'projects'), { recursive: true }).find((f) => String(f).endsWith('.jsonl'))
+    : undefined;
+  if (session) fs.copyFileSync(path.join(CLAUDE_DIR, 'projects', String(session)), path.join(WORK, 'claude-session.jsonl'));
+  for (const f of ['make_figure.py', 'paper.tex']) {
+    const changed = fs.existsSync(path.join(WS, f)) && fs.readFileSync(path.join(WS, f), 'utf8') !== fs.readFileSync(path.join(FIXTURES, f), 'utf8');
+    if (recorded) log(`${f}: ${changed ? 'edited' : 'NOT edited'}`);
+  }
+  if (!args.has('--keep') && !args.has('--check')) {
     fs.rmSync(WS, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
     try {
       fs.rmdirSync(path.dirname(WS)); // only if empty
@@ -530,5 +877,6 @@ try {
   }
 }
 if (failed) process.exit(1);
+if (args.has('--check')) process.exit(0);
 if (!args.has('--no-encode')) encode();
 if (!args.has('--keep')) fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });

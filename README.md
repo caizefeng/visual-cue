@@ -2,9 +2,9 @@
 
 Describing figure edits in plain text is slow ("move panel (c) a bit to the right so its left edge lines up with (a), and make the legend smaller…"). Visual Link lets you **draw** what you mean on top of an image, a PDF page (including the LaTeX Workshop viewer) or a blank canvas, then hands Claude Code an annotated PNG plus a Markdown notes file that spells out every mark in words and coordinates.
 
-![Demo: in LaTeX Workshop's PDF viewer, click ✎; Visual Link opens that page; draw a box, an arrow and a highlight, each with a note; Export for Claude; the annotated page and the notes Claude Code reads, with LaTeX source lines](docs/demo.gif)
+![Demo: in LaTeX Workshop's PDF viewer, click ✎; Visual Link opens that page; draw a box, an arrow and a highlight, each with a note; Export for Claude pastes the marked-up page and its notes into Claude Code; Claude Code edits the figure script and the LaTeX source and rebuilds; LaTeX Workshop shows the new PDF](docs/demo.gif)
 
-<sub>One minute, no sound. The demo paper has synthetic data. Also as [MP4](docs/demo.mp4).</sub>
+<sub>78 s, real time, no sound. A real Claude Code session makes the edits; the demo paper has synthetic data. Also as [MP4](docs/demo.mp4).</sub>
 
 ```
 open figure / PDF ──▶ click ✎ (or Ctrl+Alt+A) ──▶ draw boxes, arrows, notes ──▶ Ctrl+Enter
@@ -74,7 +74,7 @@ Your marks are remembered per file: reopening the annotator on the same file off
 
 ### Notes on Claude Code
 
-- `@file.md` puts the notes into your message; Claude Code accepts relative and absolute `@` paths. Claude Code's docs don't say whether `@….png` is attached as an image. If it isn't in your version, nothing is lost: the notes give the PNG path(s), and Claude opens them with its Read tool, which reads images. To send only the notes, set `visualLink.insertTemplate` to `${md} `.
+- `@file.md` puts the notes into your message; Claude Code accepts relative and absolute `@` paths. Claude Code (2.1.339) does not attach `@….png` as an image, but nothing is lost: the notes give the PNG path(s), and Claude opens them with its Read tool, which reads images (the demo above shows this). To send only the notes, set `visualLink.insertTemplate` to `${md} `.
 - Exports go inside the project root, so Claude can read them without a permission prompt. An `outputDirectory` outside the folder where you started `claude` triggers a prompt.
 - Optionally, tell Claude about the convention once in the paper project's `CLAUDE.md`:
 
@@ -133,7 +133,7 @@ node test/webview/run.mjs all   # drives the annotator UI in Edge/Chrome, writes
 npm run package      # dist-vsix/visual-link-<version>.vsix
 node test/e2e/vscode.mjs        # real VS Code (isolated profile): buttons, export, SyncTeX, terminal
 VL_REMOTE_HOST=myhost VL_REMOTE_DIR=/scratch/me/vl-e2e node test/e2e/remote.mjs   # same over Remote-SSH
-node test/e2e/demo.mjs          # re-record docs/demo.gif + docs/demo.mp4 (needs ffmpeg and LaTeX Workshop)
+node test/e2e/demo.mjs          # re-record docs/demo.gif + docs/demo.mp4 (needs ffmpeg, LaTeX Workshop, a logged-in Claude Code, pdflatex and matplotlib)
 ```
 
 The E2E tests use separate user-data and extensions folders; the remote test installs its own VS Code server under `VL_REMOTE_DIR` (`remote.SSH.serverInstallPath`), so neither touches your normal setup.

@@ -1,9 +1,6 @@
 """Figure for the Visual Link demo paper: synthetic data, not measurements.
 
     python make_figure.py   # writes figures/cycling.png (needs numpy, matplotlib)
-
-The figure has the kind of flaws one would mark up in the demo: the legend in
-(a) covers the curves, and (b) uses different colours from (a).
 """
 
 from pathlib import Path

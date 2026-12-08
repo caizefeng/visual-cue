@@ -10,6 +10,7 @@ The main user runs Claude Code in **MobaXterm**, not VS Code's terminal, and use
 - pdfjs-dist 6.5 (copied to `media/pdfjs/` at build) renders PDFs and extracts text **in the webview**.
 - No runtime dependencies. Dev: @vscode/vsce, playwright-core (UI + E2E tests driving Edge / VS Code over CDP).
 - Local toolchain lives in `.tools/node` (portable Node 24): `export PATH="$PWD/.tools/node:$PATH"` in Git Bash.
+- The demo recorder also needs `.tools/tinytex` (TinyTeX-1 for Windows: the `.exe` from github.com/rstudio/tinytex-releases is a 7-Zip archive, `7z x` it and rename `TinyTeX` → `tinytex`; ~300 MB) and `.tools/demo-py` (`python -m venv .tools/demo-py` + `pip install matplotlib numpy`; ~150 MB). This machine has no TeX or matplotlib otherwise. Local pdflatex lays the demo paper out exactly like the committed PDF (only the page-1 footnote asterisk differs: a bitmap TS1 glyph, no cm-super).
 
 ## Repo structure
 - `src/` extension host
@@ -36,10 +37,19 @@ node test/webview/run.mjs all             # UI scenarios: image restore pdf sing
 npm run package        # production build + vsce → dist-vsix/visual-link-<ver>.vsix
 node test/e2e/vscode.mjs [--keep]         # isolated real VS Code (needs package first; copies local LaTeX Workshop if installed)
 VL_REMOTE_HOST=host VL_REMOTE_DIR=/abs/scratch node test/e2e/remote.mjs [--keep]   # Remote-SSH E2E
-node test/e2e/demo.mjs [--keep] [--no-encode | --encode-only]   # re-record docs/demo.gif + demo.mp4 (needs ffmpeg, local LW)
+node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-record docs/demo.gif + demo.mp4 (ffmpeg, local LW, logged-in claude, .tools/tinytex + demo-py)
 ```
 - Repo: https://github.com/caizefeng/visual-link (private at creation). `MEMORY.md` is gitignored (a local task log with the developer's cluster details); keep cluster paths, hosts and paper names out of committed files and fixtures.
 - Demo recorder: the window is forced to 1x (`--force-device-scale-factor=1`) and sized to 1360x850 with Win32 `MoveWindow`; cursor and captions are DOM overlays in the workbench; frames come from CDP `Page.startScreencast` (it includes webview iframes). The take fails if the window changes size (someone clicked or maximized it). The workspace path shows in the video, so it defaults to `C:\vl-demo\paper`.
+- Demo recorder, Claude Code part: real `claude` runs in the demo's VS Code terminal (panel on the right, 660 px) and makes the edits. If that stretch is long (`fastStart`/`fastEnd` marks in frames.json), encode() plays it in 25 s (`FAST_SECONDS`) and draws an "N× speed" badge over it (ffmpeg `drawtext`, Segoe UI Bold). Sessions up to ~31 s play in real time; the committed take's 24 s session does. `--encode-only` re-encodes a kept take, e.g. after changing `FAST_SECONDS`.
+  - The demo project's `CLAUDE.md` gives the build commands and asks for Edit-tool changes. Without that, Claude may apply everything in one Python script, and the video shows no diffs. No demo file may describe the figure's flaws: Claude must learn them from the marks. An earlier `make_figure.py` docstring did, and Claude deleted it on camera.
+  - Mode: `defaultMode: 'acceptEdits'` (footer "accept edits on"). `autoModeOptInDismissed` is pre-seeded, and `startClaude` also presses Esc on the "Make auto mode your default?" dialog. Ready = an empty `❯` input line, stable for 2 s.
+  - Isolated: `CLAUDE_CONFIG_DIR` in the work folder, auth via `CLAUDE_CODE_OAUTH_TOKEN` = the current access token from `~/.claude/.credentials.json` (needs ≥ 25 min left). Never copy the credentials file: a second instance refreshing would rotate the refresh token and log out the real one. The header then shows "Opus 5.5 · Claude API", no account name.
+  - Pre-seeded `.claude.json` (`hasCompletedOnboarding`, `hasSeenAutoDefaultNotice`, `lastClawdEntranceVersion`, project trust) → no first-run screens; `settings.json` allows Bash/Edit/Write and has a Stop hook (`echo stop >> "$VL_DEMO_EVENTS"`, runs in Git Bash) that ends the wait.
+  - On Windows, Claude Code's Bash tool starts from the registry PATH (+ `~/.bashrc`), not the PATH it inherits: a SessionStart hook appends `export PATH="<.tools dirs>:$PATH"` to `$CLAUDE_ENV_FILE` (sourced before each command). Without it the take's Claude finds no python/pdflatex.
+  - `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1`, or Claude Code installs its extension into the real VS Code via `code`. Also off: claude.ai MCP servers, auto memory, feedback survey, nonessential traffic.
+  - The terminal is `powershell -NoProfile` (the user's profile runs `conda init`: "(base)" prompt, conda Python first on PATH) and dot-sources VS Code's `shellIntegration.ps1` itself, so Visual Link still sees `claude` running.
+  - `--check` stops after starting Claude Code and saves `preroll.png`/`preroll.txt` (no prompt, no tokens).
 - Quick Open can't find exports: `.visual-link/.gitignore` (`*`) hides them from search. Open them from the Explorer ("Reveal Output Folder").
 - Fresh VS Code profiles show an empty secondary side bar (Ctrl+Alt+B hides it) and, with LW installed, ask which PDF editor to use (`workbench.editorAssociations` `*.pdf` → `latex-workshop-pdf-hook`).
 - In Git Bash, `/abs/...` env values get rewritten to Windows paths: `export MSYS2_ENV_CONV_EXCL=VL_REMOTE_DIR`.
@@ -92,6 +102,8 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
   - LW editor at the top → page 1; scrolled → that page only (new panel and open panel); LW "View LaTeX PDF" tab in a half-width split → right page.
   - On a copy of a real 35-page A4 paper (`VL_REMOTE_PAPER`): auto zoom at page 12 → p12; page-width at page 8 → p8. The model reproduces LW's scrollTop exactly (11 × 1098 px).
   - Not yet verified in a real (non-test) window.
-- README demo (`docs/demo.gif`, `docs/demo.mp4`) recorded with `test/e2e/demo.mjs` from v0.1.1.
-- Not verified: whether Claude Code attaches `@….png` as an image (undocumented); the notes always list PNG paths so Claude can open them with Read.
+- README demo (`docs/demo.gif`, `docs/demo.mp4`; 78 s, real time) recorded with `test/e2e/demo.mjs` from v0.1.1. Flow:
+  - Marks on p. 2 of the LW viewer → Export pastes `@png @md` into Claude Code (2.1.339, Opus 5.5) in a VS Code terminal.
+  - Claude edits `make_figure.py` and `paper.tex` with diffs on screen and rebuilds; LW reloads the PDF.
+- Verified in the demo sessions (Claude Code 2.1.339, Windows): `@….md` is attached as a file, `@….png` is **not** attached. Claude opened the PNG with its Read tool as its first step. The notes always list the PNG paths, so this works; keep them there.
 - Not supported: annotating inside other extensions' webviews directly (we open our own panel); Office docs (use screenshot → "Annotate Image from Clipboard").
