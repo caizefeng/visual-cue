@@ -4,8 +4,6 @@ Describing figure edits in plain text is slow ("move panel (c) a bit to the righ
 
 ![Demo: in LaTeX Workshop's PDF viewer, click ✎; Visual Link opens that page; draw a box, an arrow and a highlight, each with a note; Export for Claude pastes the marked-up page and its notes into Claude Code; Claude Code edits the figure script and the LaTeX source and rebuilds; LaTeX Workshop shows the new PDF](docs/demo.gif)
 
-<sub>78 s, real time, no sound. A real Claude Code session makes the edits; the demo paper has synthetic data. Also as [MP4](docs/demo.mp4).</sub>
-
 ```
 open figure / PDF ──▶ click ✎ (or Ctrl+Alt+A) ──▶ draw boxes, arrows, notes ──▶ Ctrl+Enter
         ──▶ .visual-link/fig5_20261207-153000.png + .md written next to your project

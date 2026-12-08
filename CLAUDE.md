@@ -41,7 +41,11 @@ node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-r
 ```
 - Repo: https://github.com/caizefeng/visual-link (private at creation). `MEMORY.md` is gitignored (a local task log with the developer's cluster details); keep cluster paths, hosts and paper names out of committed files and fixtures.
 - Demo recorder: the window is forced to 1x (`--force-device-scale-factor=1`) and sized to 1360x850 with Win32 `MoveWindow`; cursor and captions are DOM overlays in the workbench; frames come from CDP `Page.startScreencast` (it includes webview iframes). The take fails if the window changes size (someone clicked or maximized it). The workspace path shows in the video, so it defaults to `C:\vl-demo\paper`.
-- Demo recorder, Claude Code part: real `claude` runs in the demo's VS Code terminal (panel on the right, 660 px) and makes the edits. If that stretch is long (`fastStart`/`fastEnd` marks in frames.json), encode() plays it in 25 s (`FAST_SECONDS`) and draws an "N× speed" badge over it (ffmpeg `drawtext`, Segoe UI Bold). Sessions up to ~31 s play in real time; the committed take's 24 s session does. `--encode-only` re-encodes a kept take, e.g. after changing `FAST_SECONDS`.
+- Demo recorder, Claude Code part: real `claude` runs in the demo's VS Code terminal (panel on the right, 660 px) and makes the edits.
+  - encode() fast-forwards Claude's thinking and processing time between the `fastStart` and `fastEnd` marks in frames.json.
+  - Timing comes from the session transcript (`WORK/claude-session.jsonl`; its wall-clock timestamps match the frame times). Each tool call, result or reply gets real time: `HOLD_DIFF` 3 s for Edit/Write diffs, `HOLD_LINE` 0.8 s for other tool lines, 1.2–4 s for text.
+  - Idle gaps ≥ `FF_MIN` 1.5 s play up to `FF_SPEED` 8× faster, but last at least 0.6 s, under a "▶▶ fast-forward" badge (ffmpeg `drawtext`). The badge uses Segoe UI Symbol: Segoe UI Bold has no ▶.
+  - With no transcript, everything plays in real time. `--encode-only` re-encodes a kept take after tuning these.
   - The demo project's `CLAUDE.md` gives the build commands and asks for Edit-tool changes. Without that, Claude may apply everything in one Python script, and the video shows no diffs. No demo file may describe the figure's flaws: Claude must learn them from the marks. An earlier `make_figure.py` docstring did, and Claude deleted it on camera.
   - Mode: `defaultMode: 'acceptEdits'` (footer "accept edits on"). `autoModeOptInDismissed` is pre-seeded, and `startClaude` also presses Esc on the "Make auto mode your default?" dialog. Ready = an empty `❯` input line, stable for 2 s.
   - Isolated: `CLAUDE_CONFIG_DIR` in the work folder, auth via `CLAUDE_CODE_OAUTH_TOKEN` = the current access token from `~/.claude/.credentials.json` (needs ≥ 25 min left). Never copy the credentials file: a second instance refreshing would rotate the refresh token and log out the real one. The header then shows "Opus 5.5 · Claude API", no account name.
@@ -102,7 +106,7 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
   - LW editor at the top → page 1; scrolled → that page only (new panel and open panel); LW "View LaTeX PDF" tab in a half-width split → right page.
   - On a copy of a real 35-page A4 paper (`VL_REMOTE_PAPER`): auto zoom at page 12 → p12; page-width at page 8 → p8. The model reproduces LW's scrollTop exactly (11 × 1098 px).
   - Not yet verified in a real (non-test) window.
-- README demo (`docs/demo.gif`, `docs/demo.mp4`; 78 s, real time) recorded with `test/e2e/demo.mjs` from v0.1.1. Flow:
+- README demo (`docs/demo.gif`, `docs/demo.mp4`) recorded with `test/e2e/demo.mjs` from v0.1.1. It runs 68 s; Claude's 24 s session is shown in 14 s, with idle time fast-forwarded. The README shows the GIF without a caption and no longer links the MP4. Flow:
   - Marks on p. 2 of the LW viewer → Export pastes `@png @md` into Claude Code (2.1.339, Opus 5.5) in a VS Code terminal.
   - Claude edits `make_figure.py` and `paper.tex` with diffs on screen and rebuilds; LW reloads the PDF.
 - Verified in the demo sessions (Claude Code 2.1.339, Windows): `@….md` is attached as a file, `@….png` is **not** attached. Claude opened the PNG with its Read tool as its first step. The notes always list the PNG paths, so this works; keep them there.

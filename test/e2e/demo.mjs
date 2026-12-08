@@ -5,7 +5,8 @@
 // figure script and the .tex file and rebuilds → LaTeX Workshop shows the new
 // PDF. A drawn cursor and captions are added to the workbench DOM; the window is
 // captured with the DevTools screencast and encoded with ffmpeg. Claude Code's
-// working time is sped up in the video when it is long (with an "N× speed" badge).
+// thinking and processing time is fast-forwarded in the video (with a "▶▶ fast-forward"
+// badge); what it shows in the terminal plays in real time.
 // The demo figure has flaws to mark up: the legend in (a) covers the curves, and
 // (b) uses other colours than (a). Nothing in the demo files says so: Claude Code
 // learns it from the marks.
@@ -70,7 +71,14 @@ const PORT = 9335;
 const W = 1360; // window content size in CSS px (the window is forced to 1x); the annotator toolbar fits in one row
 const H = 850;
 const PANEL_W = 660; // Claude Code's terminal, in the panel on the right
-const FAST_SECONDS = 25; // a longer Claude Code session is shown in this long (≤ 31 s: real time)
+// Claude Code's thinking and processing time is fast-forwarded: after each new thing in its
+// terminal (from the session transcript) the video plays in real time for a while, a diff
+// longest; idle stretches of FF_MIN s or more play up to FF_SPEED times faster, with a badge.
+const HOLD_DIFF = 3; // s of real time after an Edit/Write, which shows a diff
+const HOLD_LINE = 0.8; // after another tool call or its result
+const FF_MIN = 1.5;
+const FF_SPEED = 8;
+const FF_SHOWN = 0.6; // a fast-forwarded stretch lasts at least this long in the video, for the badge
 const REQUEST = 'Please make these changes and rebuild the PDF.';
 const FIXTURE_PREFIX = '/work/paper/./'; // SyncTeX input prefix in the fixture
 
@@ -521,36 +529,76 @@ function ffmpeg(argv) {
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...argv], { cwd: FRAMES, stdio: 'inherit' });
 }
 
+/** When Claude Code's terminal showed something new (wall-clock s, from the session transcript), and for how long to keep it in real time. */
+function claudeEvents() {
+  const file = path.join(WORK, 'claude-session.jsonl');
+  if (!fs.existsSync(file)) return [];
+  const tools = new Map(); // tool_use id → tool name
+  const events = [];
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    let m;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const t = Date.parse(m.timestamp ?? '') / 1000;
+    const blocks = m.message?.content;
+    if (!Number.isFinite(t) || !Array.isArray(blocks)) continue;
+    for (const b of blocks) {
+      if (b.type === 'tool_use') tools.set(b.id, b.name);
+      const tool = b.type === 'tool_use' ? b.name : b.type === 'tool_result' ? tools.get(b.tool_use_id) : undefined;
+      if (tool) events.push({ t, hold: /^(Edit|MultiEdit|Write)$/.test(tool) ? HOLD_DIFF : HOLD_LINE });
+      else if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) events.push({ t, hold: Math.min(4, 1.2 + b.text.length * 0.03) });
+    }
+  }
+  return events;
+}
+
+/** Claude Code's idle stretches between fastStart and fastEnd: [from, to, speed] in recording time. */
+function idleStretches(fastStart, fastEnd, events) {
+  if (!events.length) return []; // no transcript: real time
+  const busy = events.map((e) => [e.t - 0.25, e.t + e.hold]).sort((a, b) => a[0] - b[0]);
+  const idle = [];
+  let at = fastStart;
+  for (const [from, to] of [...busy, [fastEnd, fastEnd]]) {
+    const end = Math.min(from, fastEnd);
+    if (end - at >= FF_MIN) idle.push([at, end]);
+    at = Math.max(at, to);
+    if (at >= fastEnd) break;
+  }
+  return idle.map(([a, b]) => [a, b, (b - a) / Math.max(FF_SHOWN, (b - a) / FF_SPEED)]);
+}
+
 function encode() {
   const data = JSON.parse(fs.readFileSync(path.join(FRAMES, 'frames.json'), 'utf8'));
   const frames = Array.isArray(data) ? data : data.frames;
   const { fastStart, fastEnd } = Array.isArray(data) ? {} : data.marks;
-  // A long Claude Code session plays faster, so it takes about FAST_SECONDS, with an
-  // "N× speed" badge over exactly that stretch. Short ones play in real time.
-  let factor = fastStart && fastEnd ? (fastEnd - fastStart) / FAST_SECONDS : 1;
-  if (!(factor > 1.25)) factor = 1;
-  else log(`Claude Code worked ${(fastEnd - fastStart).toFixed(0)} s: shown ${factor.toFixed(1)}x faster`);
-  const speed = (t) => (factor > 1 && t >= fastStart && t < fastEnd ? factor : 1);
+  const idle = fastStart && fastEnd ? idleStretches(fastStart, fastEnd, claudeEvents()) : [];
+  const speed = (t) => idle.find(([a, b]) => t >= a && t < b)?.[2] ?? 1;
   let list = 'ffconcat version 1.0\n';
   let out = 0;
-  let badgeFrom;
-  let badgeTo;
+  const shown = []; // the fast-forwarded stretches in video time, for the badge
   for (let i = 0; i < frames.length - 1; i++) {
-    if (factor > 1 && badgeFrom === undefined && frames[i].t >= fastStart) badgeFrom = out;
-    if (factor > 1 && badgeTo === undefined && frames[i].t >= fastEnd) badgeTo = out;
-    const d = Math.max(0.001, (frames[i + 1].t - frames[i].t) / speed(frames[i].t));
+    const s = speed(frames[i].t);
+    if (s > 1 && !(i > 0 && speed(frames[i - 1].t) > 1)) shown.push([out, out]);
+    const d = Math.max(0.001, (frames[i + 1].t - frames[i].t) / s);
     out += d;
+    if (s > 1) shown.at(-1)[1] = out;
     list += `file '${frames[i].file}'\nduration ${d.toFixed(4)}\n`;
   }
   list += `file '${frames.at(-1).file}'\n`;
   fs.writeFileSync(path.join(FRAMES, 'list.txt'), list);
-  const font = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts', 'segoeuib.ttf').replace(/\\/g, '/').replace(':', '\\:');
-  const label = factor >= 3 ? `${Math.round(factor)}` : factor.toFixed(1);
-  const badge =
-    factor > 1
-      ? `drawtext=fontfile='${font}':text='${label}× speed':fontsize=17:fontcolor=0x111111:box=1:boxcolor=0xFFB000@0.95:boxborderw=8:` +
-        `x=w-tw-24:y=7:enable='between(t,${badgeFrom ?? 0},${badgeTo ?? out})',`
-      : '';
+  if (fastStart && fastEnd) {
+    const cut = idle.reduce((sum, [a, b, s]) => sum + (b - a) * (1 - 1 / s), 0);
+    log(`Claude Code: ${(fastEnd - fastStart).toFixed(1)} s, shown in ${(fastEnd - fastStart - cut).toFixed(1)} s (${idle.length} idle stretches fast-forwarded)`);
+  }
+  // Segoe UI Symbol: Segoe UI Bold has no ▶
+  const font = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts', 'seguisym.ttf').replace(/\\/g, '/').replace(':', '\\:');
+  const badge = shown.length
+    ? `drawtext=fontfile='${font}':text='▶▶ fast-forward':fontsize=21:fontcolor=0x111111:box=1:boxcolor=0xFFB000@0.95:boxborderw=9:` +
+      `x=w-tw-26:y=9:enable='${shown.map(([a, b]) => `between(t,${a.toFixed(3)},${b.toFixed(3)})`).join('+')}',`
+    : '';
   fs.mkdirSync(OUT, { recursive: true });
   const mp4 = path.join(OUT, 'demo.mp4');
   const gif = path.join(OUT, 'demo.gif');
@@ -708,7 +756,7 @@ async function demo(page, lw, rec) {
   await moveTo(ed0.x + ed0.width * 0.5, ed0.y + ed0.height * 0.45, 600); // out of the terminal
   await sleep(2400);
 
-  // 7. the request; Claude Code works (sped up in the video if long) while the PDF stays in view
+  // 7. the request; Claude Code works (its idle time fast-forwarded in the video) while the PDF stays in view
   await caption('Add a request and press Enter');
   await type(REQUEST, 40);
   await sleep(700);
@@ -858,9 +906,11 @@ try {
   }
   restoreClipboard(savedClipboard);
   await sleep(1500);
-  // what Claude Code changed and said, for review (kept with --keep)
+  // what Claude Code changed and said, for review (kept with --keep); encode() times the fast-forward with it
   const session = fs.existsSync(path.join(CLAUDE_DIR, 'projects'))
-    ? fs.readdirSync(path.join(CLAUDE_DIR, 'projects'), { recursive: true }).find((f) => String(f).endsWith('.jsonl'))
+    ? fs
+        .readdirSync(path.join(CLAUDE_DIR, 'projects'), { recursive: true })
+        .find((f) => String(f).endsWith('.jsonl') && String(f).split(/[\\/]/).length === 2) // <project>/<session>.jsonl, not a subagent's
     : undefined;
   if (session) fs.copyFileSync(path.join(CLAUDE_DIR, 'projects', String(session)), path.join(WORK, 'claude-session.jsonl'));
   for (const f of ['make_figure.py', 'paper.tex']) {
