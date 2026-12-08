@@ -1,0 +1,15 @@
+node_modules/
+dist/
+out-test/
+dist-vsix/
+media/webview.js
+media/webview.js.map
+media/pdfjs/
+.tools/
+.vscode-test/
+test-results/
+*.vsix
+.visual-link/
+media/webview.css
+media/webview.css.map
+MEMORY.md

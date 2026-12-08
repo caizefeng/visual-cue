@@ -1,0 +1,89 @@
+% Demo paper for the Visual Link README video (test/e2e/demo.mjs).
+% Synthetic data; build: python make_figure.py && pdflatex -synctex=1 paper.tex (twice)
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+
+\title{Film-forming additives slow capacity fade\\in silicon--graphite anodes%
+\thanks{A demonstration document with synthetic data.}}
+\author{A.~Researcher \and B.~Collaborator}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Silicon-rich anodes store far more lithium than graphite, but they lose
+capacity quickly because the solid--electrolyte interphase cracks and regrows
+as the particles swell and shrink. We compare a baseline carbonate electrolyte
+with two film-forming additives, fluoroethylene carbonate (FEC) and vinylene
+carbonate (VC), in pouch cells cycled at C/2 for 500 cycles. Both additives
+slow the fade: cells with FEC keep 84\% of their initial capacity after 500
+cycles, against 62\% for the baseline.
+\end{abstract}
+
+\section{Introduction}
+Adding silicon to graphite anodes raises the specific capacity of lithium-ion
+cells, since silicon alloys with up to 3.75 lithium atoms per atom. The price
+is a volume change of almost 300\% on every cycle. The particles crack, fresh
+surface is exposed to the electrolyte, and the interphase that forms there
+consumes lithium and solvent. This continuous loss, rather than the loss of
+active material, limits the cycle life of most silicon-rich cells.
+
+Electrolyte additives that are reduced before the solvent change the
+composition of the interphase. Fluoroethylene carbonate and vinylene carbonate
+are the most widely used; both form polymeric, partly fluorinated films that
+tolerate more strain than the inorganic layer formed by the baseline
+electrolyte. How much they help depends on the silicon content, the cycling
+rate and the amount of additive, so results from coin cells do not always
+carry over to larger cells.
+
+Here we cycle pouch cells with a 15\% silicon--graphite anode and compare the
+three electrolytes under identical conditions. We report the capacity
+retention, the Coulombic efficiency and the capacity left after 500 cycles.
+
+\section{Methods}
+Anodes contained 15\,wt\% silicon nanoparticles, 78\,wt\% graphite, 5\,wt\%
+binder and 2\,wt\% carbon black, coated at 3.0\,mAh\,cm$^{-2}$. Cathodes were
+NMC811. The baseline electrolyte was 1\,M LiPF$_6$ in EC:EMC (3:7 by weight);
+the additive electrolytes contained 10\,wt\% FEC or 2\,wt\% VC. Pouch cells
+(1.2\,Ah) were formed with two cycles at C/10 and then cycled between 2.8 and
+4.2\,V at C/2 and 25\,$^\circ$C. Three cells were tested for each electrolyte;
+the figures show the median cell.
+
+\clearpage
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/cycling.png}
+\caption{Cycling of silicon--graphite pouch cells at C/2 and 25\,$^\circ$C.
+(a)~Capacity retention relative to the first C/2 cycle. (b)~Coulombic
+efficiency. (c)~Capacity retained after 500 cycles (median of three cells).}
+\label{fig:cycling}
+\end{figure}
+
+\section{Results}
+Figure~\ref{fig:cycling}a shows that the three electrolytes behave alike for
+the first few cycles and then separate. The baseline cells lose capacity at an
+almost constant rate, while the additive cells fade more slowly; after 500
+cycles they keep 84\% (FEC) and 77\% (VC) of their capacity, against 62\% for
+the baseline (Fig.~\ref{fig:cycling}c).
+
+Because both additives are reduced at higher potentials than the carbonate
+solvents, they form a thin interphase rich in fluoride and polymer during the
+formation cycles, which stays flexible enough to follow the volume changes of
+the silicon particles and therefore limits the continuous consumption of
+lithium and electrolyte that dominates the capacity loss of the baseline cells
+over the first two hundred cycles.
+
+The Coulombic efficiency (Fig.~\ref{fig:cycling}b) supports this picture: it
+settles at 99.97\% with FEC and 99.95\% with VC, but only at 99.90\% for the
+baseline. Small as it looks, a difference of 0.07 percentage points per cycle
+accounts for most of the gap in retained capacity after 500 cycles.
+
+\section{Conclusion}
+Film-forming additives slow the capacity fade of silicon--graphite pouch
+cells, and FEC does so more than VC at the concentrations tested. The next
+step is to measure how much of each additive is consumed, since an additive
+that runs out leaves the cell with the same fade as the baseline.
+
+\end{document}

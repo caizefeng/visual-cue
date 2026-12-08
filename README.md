@@ -1,0 +1,145 @@
+# Visual Link — sketch & annotate figures for Claude Code
+
+Describing figure edits in plain text is slow ("move panel (c) a bit to the right so its left edge lines up with (a), and make the legend smaller…"). Visual Link lets you **draw** what you mean on top of an image, a PDF page (including the LaTeX Workshop viewer) or a blank canvas, then hands Claude Code an annotated PNG plus a Markdown notes file that spells out every mark in words and coordinates.
+
+![Demo: in LaTeX Workshop's PDF viewer, click ✎; Visual Link opens that page; draw a box, an arrow and a highlight, each with a note; Export for Claude; the annotated page and the notes Claude Code reads, with LaTeX source lines](docs/demo.gif)
+
+<sub>One minute, no sound. The demo paper has synthetic data. Also as [MP4](docs/demo.mp4).</sub>
+
+```
+open figure / PDF ──▶ click ✎ (or Ctrl+Alt+A) ──▶ draw boxes, arrows, notes ──▶ Ctrl+Enter
+        ──▶ .visual-link/fig5_20261207-153000.png + .md written next to your project
+        ──▶ "@…/fig5_….png @…/fig5_….md " pasted into Claude Code (or on the clipboard, or via /vl)
+```
+
+It works over **Remote-SSH**: files are read and written on the remote machine where Claude Code runs; only the drawing UI runs locally. Claude Code can run in VS Code's terminal or anywhere else (MobaXterm, tmux, another terminal emulator).
+
+## Install
+
+1. Download `visual-link-<version>.vsix` from the [Releases](https://github.com/caizefeng/visual-link/releases) page (or build it, see [Development](#development)). In a local VS Code window: **Extensions** view (`Ctrl+Shift+X`) → `…` menu → **Install from VSIX…** → pick the file.
+2. For a Remote-SSH host: open a window connected to it, go to the Extensions view and find **Visual Link** under *Local – Installed*. Click **Install in SSH: ‹host›**. VS Code copies it to the VS Code Server that Remote-SSH runs on that host (in `~/.vscode-server`). Nothing needs to be installed on the host by hand, and no `code` command is needed.
+
+The extension must run where your files are: SyncTeX and the `.tex` → PDF lookup read files directly. In an SSH window, VS Code only runs it once it is installed on that host.
+
+## Opening the annotator
+
+| From | How |
+| --- | --- |
+| An image or PDF tab (built-in image preview, LaTeX Workshop viewer, vscode-pdf) | ✎ button in the editor title bar, or `Ctrl+Alt+A` (`Cmd+Alt+A` on macOS) |
+| The Explorer | right-click an image/PDF → **Annotate with Visual Link** |
+| A `.tex` file | right-click → **Annotate Compiled PDF Page at Cursor (SyncTeX)** — opens the compiled PDF at the page showing the cursor line |
+| Anywhere | Command Palette → **Visual Link: New Sketch (Blank Canvas)** / **Annotate Image from Clipboard (Screenshot)** / **Annotate Image or PDF File…** |
+
+From LaTeX Workshop's viewer, or from a `.tex` line, the annotator opens only the page you were looking at, and only that page is exported. LaTeX Workshop doesn't report a page number, so Visual Link works it out from the viewer's zoom and scroll position: the page that fills most of the view. If the guess is wrong, type the page number in the toolbar. From the Explorer, the annotator shows all pages with thumbnails, and exports every page you marked.
+
+Other commands: **Add /vl Skill to Claude Code**, **Insert Last Export into Terminal**, **Reveal Output Folder**.
+
+For any other document (Word, slides, a web page…), take a screenshot (`Win+Shift+S`, `Cmd+Shift+4`) and use **Annotate Image from Clipboard**, then paste with `Ctrl+V`.
+
+## Tools
+
+| Key | Tool | Use it for |
+| --- | --- | --- |
+| `V` | Select | select, drag, resize (handles), restyle marks |
+| `R` | Box | "this region"; Enter adds a note |
+| `A` | Arrow | point at something / show a direction |
+| `M` | **Move** | box something, then click where it should go — the notes say "move by 3.6 % right and 1.4 % down (80 px, 20 px)" |
+| `L` | Line | with **dashed** style: alignment guides ("align these to this line") |
+| `D` | Double arrow | spacing / dimension ("make this gap smaller") |
+| `P` / `H` | Pen / Highlighter | freehand loops, highlight text in a PDF |
+| `O` | Ellipse | circle something |
+| `T` | Text | write labels directly on the canvas (sketches) |
+| `C` | Comment box | a boxed comment with a pointer to a spot |
+| `N` | Pin | numbered pin with a note |
+| `X` | Crop | export only a region |
+
+Colours `1`–`8`, dashed toggle in the toolbar. Sizes S–XL (`[` `]`) are kept separately for lines, the highlighter and text: lines start thin (S), the highlighter and text at M. `Enter` or double-click adds a note to the selected mark — marks with notes get numbers that appear in the image legend and in the notes file. `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo, `Space`-drag or middle-drag to pan, `Ctrl`+wheel to zoom, `0` to fit, `PageUp`/`PageDown` for PDF pages. While a drawing tool is active, style buttons set the style of the next mark; hold `Ctrl` (or press `V`) to adjust existing marks.
+
+Type an overall request in the **Request** box (optional) and press **Export for Claude** (`Ctrl+Enter`).
+
+## What Claude gets
+
+For each annotated image/page:
+
+- `<name>_<timestamp>.png` — the image with your marks and a numbered legend (longest side ≤ 2000 px by default).
+- `<name>_<timestamp>.md` — the notes: what the image is (edit of an existing figure vs. new sketch), your request, and every mark described with positions as percentages of the image and, for images, source-pixel coordinates. Text under highlights/boxes on PDFs is extracted.
+- For LaTeX PDFs with a `.synctex.gz` next to them: the `.tex` file and line under each mark (`LaTeX source: sections/results.tex:120–121`) and, for boxes around figures, the `\includegraphics` file (`Figure file: figures/fig5.pdf`).
+- Optional: `_clean.png` (same region without marks) and `_d1.png`, `_d2.png`… full-resolution detail crops around marks on large figures.
+
+The reference (by default `@<png> @<md> `) is always copied to the clipboard. If a VS Code terminal is running `claude`, it is also pasted at its prompt, without pressing Enter. That terminal is detected through VS Code shell integration, so it works even when the terminal is called "bash". Add your instruction and press Enter. Paths are relative to that terminal's folder. When Claude Code isn't running in VS Code, they are absolute, with symlinks resolved, so they work from any terminal and any login node.
+
+Files go to `.visual-link/` in the project root: the Claude terminal's working directory when VS Code knows it, otherwise the nearest folder with `.git`, `CLAUDE.md` or `.claude`. That's normally the folder where you start `claude`. A `.gitignore` inside keeps them out of git; exports older than 30 days are deleted.
+
+Your marks are remembered per file: reopening the annotator on the same file offers to restore them.
+
+### Notes on Claude Code
+
+- `@file.md` puts the notes into your message; Claude Code accepts relative and absolute `@` paths. Claude Code's docs don't say whether `@….png` is attached as an image. If it isn't in your version, nothing is lost: the notes give the PNG path(s), and Claude opens them with its Read tool, which reads images. To send only the notes, set `visualLink.insertTemplate` to `${md} `.
+- Exports go inside the project root, so Claude can read them without a permission prompt. An `outputDirectory` outside the folder where you started `claude` triggers a prompt.
+- Optionally, tell Claude about the convention once in the paper project's `CLAUDE.md`:
+
+  ```markdown
+  ## Visual Link annotations
+  Files in `.visual-link/` are my annotated figures/pages. When I mention one, read the `.md` notes and
+  open the `.png` (and any `_d*.png` detail crops) before editing. Numbered marks in the image match the
+  numbered notes; "LaTeX source" lines point at the .tex lines to change. Never commit `.visual-link/`.
+  ```
+
+## Claude Code in another terminal (MobaXterm, tmux, …)
+
+VS Code can't type into a terminal it doesn't own, so there are two ways to hand over an export:
+
+- **Paste.** After **Export for Claude**, the reference is on your (local) clipboard, e.g. `@/global/cfs/…/paper/.visual-link/fig5_20261207-153000.png @/…/fig5_20261207-153000.md `. Paste it at the Claude prompt (MobaXterm: right-click or `Shift+Insert`), add your instruction, press Enter.
+- **`/vl`.** Run **Visual Link: Add /vl Skill to Claude Code** once, from a window connected to the host where Claude Code runs. It writes `~/.claude/skills/vl/SKILL.md` there, after asking. From then on, typing `/vl` (or `/vl make panel b match panel a`) in any Claude Code session on that host opens your latest export. Every export overwrites `~/.visual-link/latest.md` (setting `visualLink.latestFile`), which the skill reads; no clipboard needed. The first export made without a `claude` terminal in VS Code offers to set this up.
+
+Nothing is pasted into VS Code terminals that aren't running `claude` (setting `visualLink.insertIntoTerminal`).
+
+## Settings
+
+| Setting | Default | |
+| --- | --- | --- |
+| `visualLink.outputDirectory` | `.visual-link` | relative to the project root, or absolute / `~/…` |
+| `visualLink.insertIntoTerminal` | `claude` | paste into a VS Code terminal running Claude Code; `claudeOrActive` also falls back to the active terminal; `never` only copies to the clipboard |
+| `visualLink.terminalNamePattern` | `claude` | regex for the Claude terminal's running command or name |
+| `visualLink.insertTemplate` | `${pngs} ${md} ` | also `${png}`, `${source}`, `${pages}` |
+| `visualLink.latestFile` | `~/.visual-link/latest.md` | copy of the latest notes for `/vl` (on the host with the files); empty: off |
+| `visualLink.pathStyle` | `auto` | `relative` / `absolute` paths |
+| `visualLink.useAtMentions` | `true` | write paths as `@` mentions |
+| `visualLink.maxExportSize` | `2000` | longest side of exported images (px) |
+| `visualLink.legend` | `true` | numbered legend inside the image |
+| `visualLink.includeCleanCopy` | `false` | also export the region without marks |
+| `visualLink.detailCrops` | `auto` | full-resolution crops around marks on large figures |
+| `visualLink.synctex` | `true` | map marks on LaTeX PDFs to source lines |
+| `visualLink.retentionDays` | `30` | delete old exports (`0` keeps them) |
+| `visualLink.openBeside` | `false` | open the annotator beside the current editor |
+| `visualLink.blankCanvasSize` | `1600x1000` | size of new sketches |
+
+## Remote-SSH
+
+Install it for the host as described in [Install](#install). The extension then runs on the remote machine, in the VS Code Server that Remote-SSH starts there. Exported files land next to your remote project, where Claude Code can read them. PDF rendering and drawing happen in the local webview. Clipboard copies go to your local clipboard, ready to paste into MobaXterm or any other local terminal; `/vl` and `latest.md` live on the remote host.
+
+## Privacy
+
+Everything stays in VS Code and the files it writes. The extension makes no network requests.
+
+## Development
+
+```bash
+npm install
+npm run build        # dist/extension.js, media/webview.js, media/pdfjs/
+npm run typecheck
+npm run test:unit    # notes builder, SyncTeX parser, path helpers
+node test/webview/run.mjs all   # drives the annotator UI in Edge/Chrome, writes test-results/webview/
+npm run package      # dist-vsix/visual-link-<version>.vsix
+node test/e2e/vscode.mjs        # real VS Code (isolated profile): buttons, export, SyncTeX, terminal
+VL_REMOTE_HOST=myhost VL_REMOTE_DIR=/scratch/me/vl-e2e node test/e2e/remote.mjs   # same over Remote-SSH
+node test/e2e/demo.mjs          # re-record docs/demo.gif + docs/demo.mp4 (needs ffmpeg and LaTeX Workshop)
+```
+
+The E2E tests use separate user-data and extensions folders; the remote test installs its own VS Code server under `VL_REMOTE_DIR` (`remote.SSH.serverInstallPath`), so neither touches your normal setup.
+
+Install a build as described in [Install](#install), or with `code --install-extension dist-vsix/visual-link-<version>.vsix` from a local shell.
+
+## License
+
+MIT. Bundles [PDF.js](https://github.com/mozilla/pdf.js) (Apache-2.0).

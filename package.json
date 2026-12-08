@@ -1,0 +1,267 @@
+{
+  "name": "visual-link",
+  "displayName": "Visual Link: Sketch & Annotate for Claude Code",
+  "description": "Draw arrows, boxes, freehand marks and comment boxes on images, PDFs (including the LaTeX Workshop viewer) or a blank canvas, then hand the annotated PNG plus structured notes to Claude Code by path. Works over Remote-SSH.",
+  "version": "0.1.1",
+  "publisher": "visual-link",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/caizefeng/visual-link.git"
+  },
+  "homepage": "https://github.com/caizefeng/visual-link#readme",
+  "bugs": {
+    "url": "https://github.com/caizefeng/visual-link/issues"
+  },
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "annotate",
+    "sketch",
+    "claude",
+    "claude code",
+    "figure",
+    "pdf",
+    "latex",
+    "markup",
+    "remote"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "SyncTeX lookup and terminal path insertion need a real file system."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "visualLink.annotate",
+        "title": "Annotate with Visual Link",
+        "category": "Visual Link",
+        "icon": {
+          "light": "media/toolbar-light.svg",
+          "dark": "media/toolbar-dark.svg"
+        }
+      },
+      {
+        "command": "visualLink.newSketch",
+        "title": "New Sketch (Blank Canvas)",
+        "category": "Visual Link",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "visualLink.annotateClipboard",
+        "title": "Annotate Image from Clipboard (Screenshot)",
+        "category": "Visual Link"
+      },
+      {
+        "command": "visualLink.annotatePdfAtCursor",
+        "title": "Annotate Compiled PDF Page at Cursor (SyncTeX)",
+        "category": "Visual Link"
+      },
+      {
+        "command": "visualLink.openFile",
+        "title": "Annotate Image or PDF File…",
+        "category": "Visual Link"
+      },
+      {
+        "command": "visualLink.revealOutputFolder",
+        "title": "Reveal Output Folder",
+        "category": "Visual Link"
+      },
+      {
+        "command": "visualLink.insertLastExport",
+        "title": "Insert Last Export into Terminal",
+        "category": "Visual Link"
+      },
+      {
+        "command": "visualLink.installClaudeSkill",
+        "title": "Add /vl Skill to Claude Code",
+        "category": "Visual Link"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "visualLink.annotate",
+          "group": "navigation@-90",
+          "when": "activeCustomEditorId == 'imagePreview.previewEditor' || activeCustomEditorId == 'latex-workshop-pdf-hook' || activeCustomEditorId == 'pdf.preview' || activeWebviewPanelId == 'latex-workshop-pdf' || resourceExtname =~ /^\\.(png|jpe?g|gif|webp|bmp|svg|avif|ico|pdf)$/i"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "visualLink.annotate",
+          "group": "navigation@90",
+          "when": "resourceExtname =~ /^\\.(png|jpe?g|gif|webp|bmp|svg|avif|ico|pdf)$/i"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "visualLink.annotatePdfAtCursor",
+          "group": "navigation@90",
+          "when": "editorLangId == latex || editorLangId == tex"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "visualLink.annotatePdfAtCursor",
+          "when": "editorLangId == latex || editorLangId == tex"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "visualLink.annotate",
+        "key": "ctrl+alt+a",
+        "mac": "cmd+alt+a"
+      }
+    ],
+    "configuration": {
+      "title": "Visual Link",
+      "properties": {
+        "visualLink.outputDirectory": {
+          "type": "string",
+          "default": ".visual-link",
+          "markdownDescription": "Where annotated images and notes are written. A relative path is resolved against the project root: the working directory of the Claude Code terminal when VS Code knows it, otherwise the nearest folder above the source file that contains `.git`, `CLAUDE.md` or `.claude`, otherwise the workspace folder. An absolute path (or one starting with `~`) is used as is. On Remote-SSH this is a path on the remote machine. A `.gitignore` containing `*` is created inside the folder so exports never show up in git."
+        },
+        "visualLink.insertIntoTerminal": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "claudeOrActive",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Paste only into a VS Code terminal that is running Claude Code. If Claude Code runs elsewhere (MobaXterm, tmux, another terminal), the reference is only copied to the clipboard.",
+            "Like \"claude\", but otherwise paste into the active VS Code terminal.",
+            "Never paste; only copy to the clipboard."
+          ],
+          "default": "claude",
+          "markdownDescription": "After exporting, paste the export reference (without pressing Enter) into a VS Code terminal. It is always copied to the clipboard as well. Paths are relative to that terminal's folder, or absolute when Claude Code is not running in a VS Code terminal."
+        },
+        "visualLink.terminalNamePattern": {
+          "type": "string",
+          "default": "claude",
+          "markdownDescription": "Case-insensitive regular expression that identifies the Claude Code terminal: matched against the command running in each VS Code terminal (needs shell integration), then against terminal names."
+        },
+        "visualLink.insertTemplate": {
+          "type": "string",
+          "default": "${pngs} ${md} ",
+          "markdownDescription": "Text inserted into the terminal and copied to the clipboard after an export. Variables: `${pngs}` (all exported images, space separated), `${png}` (first image), `${md}` (notes file), `${source}` (annotated file), `${pages}` (annotated PDF pages)."
+        },
+        "visualLink.latestFile": {
+          "type": "string",
+          "default": "~/.visual-link/latest.md",
+          "markdownDescription": "After each export, write a copy of the notes (with absolute paths) here, on the machine where the files are (the remote host in a Remote-SSH window). The `/vl` Claude Code skill (command **Visual Link: Add /vl Skill to Claude Code**) reads it, so `/vl` works in any terminal. Empty: off."
+        },
+        "visualLink.pathStyle": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "relative",
+            "absolute"
+          ],
+          "default": "auto",
+          "markdownEnumDescriptions": [
+            "Relative to the Claude Code terminal's working directory when the files are inside it, absolute otherwise.",
+            "Always relative to the terminal working directory (falls back to absolute when unknown).",
+            "Always absolute paths."
+          ],
+          "markdownDescription": "How file paths are written in the inserted reference."
+        },
+        "visualLink.useAtMentions": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Write relative paths as Claude Code `@` mentions (e.g. `@.visual-link/fig_….png`), so the image and notes are attached to your next message directly."
+        },
+        "visualLink.maxExportSize": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 400,
+          "maximum": 8000,
+          "markdownDescription": "Longest edge, in pixels, of exported images (Claude downsizes larger images anyway). PDF pages are rendered sharp at this size."
+        },
+        "visualLink.legend": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Add a numbered legend with your notes to the exported image (the notes are always written to the `.md` file too)."
+        },
+        "visualLink.includeCleanCopy": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Also export an un-annotated copy of each image region (`*_clean.png`) so Claude can see what is underneath your marks."
+        },
+        "visualLink.detailCrops": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "default": "auto",
+          "markdownEnumDescriptions": [
+            "Export full-resolution crops around your marks when the overview image had to be shrunk (large figures).",
+            "Always export detail crops around marks (also for PDF pages).",
+            "Never export detail crops."
+          ],
+          "markdownDescription": "Full-resolution detail crops around marks, referenced from the notes file so Claude can inspect fine alignment."
+        },
+        "visualLink.retentionDays": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "markdownDescription": "Delete Visual Link exports older than this many days from the output folders it has written to. `0` keeps them forever."
+        },
+        "visualLink.synctex": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When annotating a LaTeX-compiled PDF that has a `.synctex.gz` file, look up the source `.tex` file and line under each annotation and add it to the notes."
+        },
+        "visualLink.openBeside": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Open the annotator beside the current editor instead of as a new tab in the same group."
+        },
+        "visualLink.blankCanvasSize": {
+          "type": "string",
+          "default": "1600x1000",
+          "pattern": "^\\d{2,5}x\\d{2,5}$",
+          "markdownDescription": "Size (`WIDTHxHEIGHT` in pixels) of a new blank sketch canvas."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "build:prod": "node esbuild.mjs --production",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p . --noEmit && tsc -p webview --noEmit",
+    "test:unit": "node esbuild.mjs --tests && node --test \"out-test/*.test.js\"",
+    "package": "node esbuild.mjs --production && node -e \"require('fs').mkdirSync('dist-vsix',{recursive:true})\" && vsce package --no-dependencies --out dist-vsix/"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "1.93.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "pdfjs-dist": "6.5.438",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2"
+  }
+}
