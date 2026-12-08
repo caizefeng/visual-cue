@@ -1,5 +1,7 @@
 # Visual Link — sketch & annotate figures for Claude Code
 
+**A bridge for reviewing papers between LaTeX Workshop and Claude Code, locally or remotely.**
+
 Describing figure edits in plain text is slow ("move panel (c) a bit to the right so its left edge lines up with (a), and make the legend smaller…"). Visual Link lets you **draw** what you mean on top of an image, a PDF page (including the LaTeX Workshop viewer) or a blank canvas, then hands Claude Code an annotated PNG plus a Markdown notes file that spells out every mark in words and coordinates.
 
 ![Demo: in LaTeX Workshop's PDF viewer, click ✎; Visual Link opens that page; draw a box, an arrow and a highlight, each with a note; Export for Claude pastes the marked-up page and its notes into Claude Code; Claude Code edits the figure script and the LaTeX source and rebuilds; LaTeX Workshop shows the new PDF](docs/demo.gif)
