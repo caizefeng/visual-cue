@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 — 2026-12-09
+
+Visual Link is now on the VS Code Marketplace, so VS Code keeps it up to date, on Remote-SSH hosts too.
+
+- The extension ID changes from `visual-link.visual-link` to `caizefeng18.visual-link`. If you installed 0.1.2 or earlier from a `.vsix` file, uninstall that copy, locally and on each SSH host, then install Visual Link from the Extensions view.
+- Annotation sessions that the old copy saved for Restore don't carry over: VS Code keeps them per extension ID. Settings, keybindings, exported files and the `/vl` skill are not affected.
+- Each GitHub release now gets its `.vsix` from GitHub Actions, built from the release's tag, the same build that goes to the Marketplace.
+
 ## 0.1.2 — 2026-12-09
 
 Fixes for clicks that were lost or hit the wrong thing, for undo, and for slow saves in the annotator.

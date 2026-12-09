@@ -26,6 +26,7 @@ The main user runs Claude Code in **MobaXterm**, not VS Code's terminal, and use
 - `test/unit/` node:test (notes, synctex, paths, handoff, viewerpage, model); `test/webview/run.mjs` Playwright harness (annotator in Edge with a mocked host); `test/e2e/` real VS Code (`vscode.mjs` local, `remote.mjs` Remote-SSH, `demo.mjs` README video recorder, `lib.mjs` helpers); `test/fixtures/` LaTeX test doc (2 letter pages) + SyncTeX + CLI reference; `test/fixtures/demo/` demo paper (synthetic data; `make_figure.py`, built PDF + SyncTeX with neutral paths)
 - `docs/` README demo: `demo.gif` (shown inline) and `demo.mp4`
 - `media/` icons (toolbar svgs, icon.png) + build output; `dist-vsix/` packaged VSIX
+- `.github/workflows/publish.yml` builds each GitHub release, attaches its VSIX and publishes it to the Marketplace (see Commands)
 
 ## Commands
 ```bash
@@ -39,7 +40,14 @@ node test/e2e/vscode.mjs [--keep]         # isolated real VS Code (needs package
 VL_REMOTE_HOST=host VL_REMOTE_DIR=/abs/scratch node test/e2e/remote.mjs [--keep]   # Remote-SSH E2E
 node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-record docs/demo.gif + demo.mp4 (ffmpeg, local LW, logged-in claude, .tools/tinytex + demo-py)
 ```
-- Repo: https://github.com/caizefeng/visual-link (private at creation). `MEMORY.md` is gitignored (a local task log with the developer's cluster details); keep cluster paths, hosts and paper names out of committed files and fixtures.
+- Repo: https://github.com/caizefeng/visual-link (public). `MEMORY.md` is gitignored (a local task log with the developer's cluster details); keep cluster paths, hosts and paper names out of committed files and fixtures.
+- Marketplace: `caizefeng18.visual-link` (publisher `caizefeng18`) from 0.1.3. 0.1.2 and earlier were VSIX-only, as `visual-link.visual-link`. VS Code keeps state per extension ID, so sessions saved by the old ID don't carry over.
+- Release:
+  - Bump the version in `package.json` and both root entries of `package-lock.json`, add a CHANGELOG entry, commit, push.
+  - Publish a GitHub release `vX.Y.Z` at that commit. There is no `gh` here: use the REST API with the Git Credential Manager token (`git credential fill`, never printed).
+  - `publish.yml` runs on ubuntu: tag = version check, typecheck, unit tests, package. It attaches the VSIX to the release (don't upload one by hand), then runs `vsce publish --oidc --skip-duplicate`.
+  - A manual run (workflow_dispatch) only builds and tests. A GitHub pre-release gets the VSIX but isn't published to the Marketplace.
+  - Marketplace auth is Trusted Publishing: the publisher's policy names owner `caizefeng`, repo `visual-link`, workflow `publish.yml` and no environment. Renaming the file breaks publishing.
 - Demo recorder: the window is forced to 1x (`--force-device-scale-factor=1`) and sized to 1360x850 with Win32 `MoveWindow`; cursor and captions are DOM overlays in the workbench; frames come from CDP `Page.startScreencast` (it includes webview iframes). The take fails if the window changes size (someone clicked or maximized it). The workspace path shows in the video, so it defaults to `C:\vl-demo\paper`.
 - Demo recorder, Claude Code part: real `claude` runs in the demo's VS Code terminal (panel on the right, 660 px) and makes the edits.
   - encode() fast-forwards Claude's thinking and processing time between the `fastStart` and `fastEnd` marks in frames.json.
@@ -104,6 +112,7 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
   - Every export also writes `latest.md`, and the `/vl` skill reads it.
   - The skill uses Read + `allowed-tools: Read(~/…latest.md), Read(//**/.visual-link/**)`, not `!cat` injection: a failed permission check on an injected command aborts the whole skill.
   - Docs: personal skills live in `~/.claude/skills/<name>/SKILL.md`; `.claude/commands/` is the older format.
+- **Marketplace with Trusted Publishing**: VSIX installs never auto-update, and each SSH host keeps its own copy. VS Code updates a Marketplace copy everywhere, a host's copy while a window is connected to it. GitHub Actions signs in with OIDC instead of a PAT: Azure DevOps global PATs are being retired, and there is no secret to store.
 
 ## Status
 - Working and E2E-verified on Windows VS Code 1.149: image preview button, LW PDF editor button, LW viewer-tab button, `.tex` cursor → page, SyncTeX notes, export files, terminal targeting (terminal running `claude`), relative `@` references, external-terminal flow (no paste, absolute clipboard paths, latest.md, /vl skill install via the offer → modal → SKILL.md).
@@ -122,4 +131,5 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
   - Claude edits `make_figure.py` and `paper.tex` with diffs on screen and rebuilds; LW reloads the PDF.
 - Verified in the demo sessions (Claude Code 2.1.339, Windows): `@….md` is attached as a file, `@….png` is **not** attached. Claude opened the PNG with its Read tool as its first step. The notes always list the PNG paths, so this works; keep them there.
 - v0.1.2 (2026-12-09): fixes to the Marks list, focus, undo, restore, the toolbar and saves (see CHANGELOG). The harness scenarios `sidebar`, `sidebarPdf`, `editing`, `tools`, `restorePdf` and `restoreLate` cover them with real clicks, and `paste` checks that saves send the screenshot once. `vscode.mjs` step [2a] checks the ×, Ctrl+Z and a Move cancelled by Ctrl+Z in a real VS Code webview, where VS Code's undo echo shows up. All pass: 28 unit tests, 12 harness scenarios plus `layout`, 39 E2E checks (VS Code 1.149, LW 10.20.1). Remote-SSH E2E not re-run for 0.1.2.
+- v0.1.3 (2026-12-09): first Marketplace release, through `publish.yml`. Same code as 0.1.2, new publisher.
 - Not supported: annotating inside other extensions' webviews directly (we open our own panel); Office docs (use screenshot → "Annotate Image from Clipboard").

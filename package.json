@@ -2,8 +2,8 @@
   "name": "visual-link",
   "displayName": "Visual Link: Sketch & Annotate for Claude Code",
   "description": "Draw arrows, boxes, freehand marks and comment boxes on images, PDFs (including the LaTeX Workshop viewer) or a blank canvas, then hand the annotated PNG plus structured notes to Claude Code by path. Works over Remote-SSH.",
-  "version": "0.1.2",
-  "publisher": "visual-link",
+  "version": "0.1.3",
+  "publisher": "caizefeng18",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -16,10 +16,14 @@ It works over **Remote-SSH**: files are read and written on the remote machine w
 
 ## Install
 
-1. Download `visual-link-<version>.vsix` from the [Releases](https://github.com/caizefeng/visual-link/releases) page (or build it, see [Development](#development)). In a local VS Code window: **Extensions** view (`Ctrl+Shift+X`) → `…` menu → **Install from VSIX…** → pick the file.
-2. For a Remote-SSH host: open a window connected to it, go to the Extensions view and find **Visual Link** under *Local – Installed*. Click **Install in SSH: ‹host›**. VS Code copies it to the VS Code Server that Remote-SSH runs on that host (in `~/.vscode-server`). Nothing needs to be installed on the host by hand, and no `code` command is needed.
+1. In VS Code's **Extensions** view (`Ctrl+Shift+X`), search for **Visual Link** and click **Install**. It is on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=caizefeng18.visual-link) as `caizefeng18.visual-link`.
+2. For a Remote-SSH host: open a window connected to it, find **Visual Link** in the Extensions view and click **Install in SSH: ‹host›**. VS Code installs it in the VS Code Server that Remote-SSH runs on that host (in `~/.vscode-server`). Nothing needs to be installed on the host by hand, and no `code` command is needed.
 
 The extension must run where your files are: SyncTeX and the `.tex` → PDF lookup read files directly. In an SSH window, VS Code only runs it once it is installed on that host.
+
+VS Code keeps it up to date, on each SSH host too: a host's copy is updated while a window is connected to it. By default an update installs 12 hours after a release; set `extensions.autoUpdateDelay` to `0` to get it right away.
+
+Installed 0.1.2 or earlier from a `.vsix` file? Uninstall that copy first, locally and on each SSH host. It has a different extension ID (`visual-link.visual-link`), so VS Code would run both. Every release's `.vsix` is also on the [Releases](https://github.com/caizefeng/visual-link/releases) page, for machines that can't reach the Marketplace (Extensions view → `…` menu → **Install from VSIX…**).
 
 ## Opening the annotator
 
@@ -138,7 +142,9 @@ node test/e2e/demo.mjs          # re-record docs/demo.gif + docs/demo.mp4 (needs
 
 The E2E tests use separate user-data and extensions folders; the remote test installs its own VS Code server under `VL_REMOTE_DIR` (`remote.SSH.serverInstallPath`), so neither touches your normal setup.
 
-Install a build as described in [Install](#install), or with `code --install-extension dist-vsix/visual-link-<version>.vsix` from a local shell.
+Install a build with **Install from VSIX…** in the Extensions view, or with `code --install-extension dist-vsix/visual-link-<version>.vsix` from a local shell.
+
+Releases: bump the version in `package.json` and add a `CHANGELOG.md` entry, then publish a GitHub release `v<version>`. The [Publish workflow](.github/workflows/publish.yml) checks the tag against `package.json`, runs the type check and unit tests, attaches the `.vsix` to the release and publishes it to the Marketplace. It signs in with Marketplace Trusted Publishing, so there is no token to store.
 
 ## License
 
