@@ -26,6 +26,7 @@ import {
   codeCli,
   connect,
   copyLocalExtension,
+  docToPage,
   dragDoc,
   extensionLog,
   fail,
@@ -193,6 +194,76 @@ try {
     await sleep(1500);
     const flat2 = (await terminalText(page)).replace(/\s+/g, ' ');
     check(/@\.visual-link\/test_\d{8}-\d{6}_p1\.png @\.visual-link\/test_\d{8}-\d{6}\.md/.test(flat2), 'PDF export reference uses relative @-mentions');
+
+    // ---- 2a. the Marks list in the real webview: × deletes with one click, also right after typing a note
+    log('\n[2a] Marks list: × and notes with real clicks');
+    const cards = () => f2.evaluate(() => [...document.querySelectorAll('.marks li.mark')].map((li) => li.dataset.id));
+    const marks = () => f2.evaluate(() => window.__visualLink.doc.current().annotations.map((a) => ({ id: a.id, note: a.note ?? '' })));
+    await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+    await dragDoc(page, f2, 330, 420, 520, 500);
+    const ids = (await marks()).map((m) => m.id);
+    check(ids.length === 3 && (await cards()).join() === ids.join(), `three marks, three cards (${ids})`);
+    await f2.click(`.marks li.mark[data-id="${ids[1]}"] .del`);
+    const afterDel = await cards();
+    check(afterDel.join() === [ids[0], ids[2]].join() && (await marks()).length === 2, `× on the highlight: card and mark gone with one click (${afterDel})`);
+    await f2.click(`.marks li.mark[data-id="${ids[0]}"] textarea`);
+    await page.keyboard.press('End');
+    await page.keyboard.type('swap (c) and (d)', { delay: 5 });
+    await f2.click(`.marks li.mark[data-id="${ids[2]}"] .del`);
+    const m2a = await marks();
+    check((await cards()).join() === ids[0] && m2a.length === 1, `× right after typing in another card's note: one click (${await cards()})`);
+    check(m2a[0]?.note === 'swap (c) and (d)', `the note typed before is kept ("${m2a[0]?.note}")`);
+    await page.keyboard.press('Control+z');
+    await sleep(400);
+    check((await cards()).length === 2, `Ctrl+Z after × brings the card back (${await cards()})`);
+    // VS Code turns Ctrl+Z in a webview into its Undo command too (document.execCommand('undo')):
+    // the text typed last must not be undone along with the mark.
+    const typed = () =>
+      f2.evaluate((id) => ({
+        model: window.__visualLink.doc.current().annotations.find((a) => a.id === id)?.note,
+        field: document.querySelector(`.marks li.mark[data-id="${id}"] textarea`)?.value,
+        request: document.querySelector('textarea.instruction').value,
+        doc: window.__visualLink.doc.instruction,
+        focus: document.activeElement?.className || document.activeElement?.tagName,
+      }), ids[0]);
+    let ty = await typed();
+    check(ty.model === 'swap (c) and (d)' && ty.field === ty.model, `card note untouched by Ctrl+Z on the canvas (model "${ty.model}", field "${ty.field}", focus ${ty.focus})`);
+    await f2.click('textarea.instruction');
+    await page.keyboard.type('Fig. 1 only', { delay: 5 });
+    await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+    await dragDoc(page, f2, 330, 560, 520, 640);
+    const n2a = (await marks()).length;
+    await page.keyboard.press('Control+z');
+    await sleep(400);
+    ty = await typed();
+    check((await marks()).length === n2a - 1, `Ctrl+Z on the canvas removes the new box (${n2a} → ${(await marks()).length})`);
+    check(ty.request === 'Fig. 1 only' && ty.doc === 'Fig. 1 only', `Request text untouched by that Ctrl+Z (field "${ty.request}", doc "${ty.doc}", focus ${ty.focus})`);
+    const hu = await f2.evaluate(() => window.__visualLink.hostUndo);
+    log(`   VS Code's Undo in the webview: ${JSON.stringify(hu)}`);
+    check(hu.run === 0 && hu.echoes === 2, `VS Code's Undo after each Ctrl+Z was recognized as an echo (${hu.echoes} echoes, slowest ${hu.slowestEchoMs} ms)`);
+    // Ctrl+Z while typing still undoes text (VS Code's undo reaches the focused field).
+    await f2.click('textarea.instruction');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' please', { delay: 5 });
+    const nBefore = (await marks()).length;
+    await page.keyboard.press('Control+z');
+    await sleep(400);
+    ty = await typed();
+    check(ty.request !== 'Fig. 1 only please' && (await marks()).length === nBefore, `Ctrl+Z in the Request box undoes typing, not marks ("${ty.request}", marks ${nBefore} → ${(await marks()).length})`);
+    // Ctrl+Z while a move waits for its target drops just the move (VS Code's echo included).
+    await f2.click('.viewport', { position: { x: 5, y: 5 } });
+    await f2.evaluate(() => window.__visualLink.selectTool('move'));
+    const nMove = (await marks()).length;
+    await dragDoc(page, f2, 330, 300, 520, 380);
+    const tgt = await docToPage(f2, 450, 700);
+    await page.mouse.move(tgt.x, tgt.y, { steps: 5 });
+    const echoes0 = (await f2.evaluate(() => window.__visualLink.hostUndo)).echoes;
+    await page.keyboard.press('Control+z');
+    await sleep(400);
+    const mv = await f2.evaluate(() => ({ moving: !!window.__visualLink.editor.pendingMove, hu: window.__visualLink.hostUndo }));
+    check(!mv.moving && (await marks()).length === nMove && mv.hu.run === 0 && mv.hu.echoes === echoes0 + 1, `Ctrl+Z during a move drops just the move (marks ${nMove} → ${(await marks()).length}, VS Code's Undo ${JSON.stringify(mv.hu)})`);
+    await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+    await shot(page, 'lw_marks_list');
 
     // ---- 2b. scrolled in LaTeX Workshop's viewer → the annotator opens that page only
     log('\n[2b] LaTeX Workshop viewer scrolled → annotator on that page only');

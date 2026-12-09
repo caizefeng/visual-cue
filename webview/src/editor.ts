@@ -1,7 +1,7 @@
 // Interactive canvas: zoom/pan, drawing tools, selection, handles, inline
 // text editing and note pop-ups.
 
-import type { Annotation, CalloutAnn, MoveAnn, Pt, Rect, TextAnn } from '../../shared/protocol';
+import type { Annotation, CalloutAnn, LineAnn, MoveAnn, Pt, Rect, RectAnn, TextAnn } from '../../shared/protocol';
 import {
   distToPolyline,
   distToRectEdge,
@@ -18,7 +18,6 @@ import {
   annBounds,
   calloutLayout,
   el,
-  isNumbered,
   renderAnnotation,
   renderBadge,
   surfaceUnit,
@@ -77,6 +76,37 @@ export function sizeKindOfTool(t: Tool): SizeKind | undefined {
   }
 }
 
+/** The S/M/L/XL step closest to a mark's own size (`unit`: its surface's), if it has one. */
+export function sizeIndexOf(a: Annotation, unit: number): number | undefined {
+  let v: number;
+  let steps: number[];
+  switch (a.kind) {
+    case 'image':
+      return undefined;
+    case 'highlighter':
+      [v, steps] = [a.width, HIGHLIGHT];
+      break;
+    case 'text':
+    case 'callout':
+      [v, steps] = [a.fontSize, FONT];
+      break;
+    case 'pin':
+      [v, steps] = [a.r / 0.62, FONT];
+      break;
+    default:
+      [v, steps] = [a.width, STROKE];
+  }
+  const x = v / unit;
+  let best = 0;
+  for (let i = 1; i < steps.length; i++) if (Math.abs(steps[i] - x) < Math.abs(steps[best] - x)) best = i;
+  return best;
+}
+
+/** Marks with a dashed style option. */
+export function isDashable(a: Annotation): a is RectAnn | LineAnn {
+  return a.kind === 'rect' || a.kind === 'ellipse' || a.kind === 'line' || a.kind === 'arrow';
+}
+
 export function sizeKindOf(a: Annotation): SizeKind | undefined {
   switch (a.kind) {
     case 'highlighter':
@@ -96,7 +126,8 @@ export interface EditorHost {
   readonly doc: DocModel;
   numbers(): Map<string, number>;
   beginChange(): void;
-  commitChange(): void;
+  /** `mergeKey`: repeats of one action (nudges of a mark) within a second make one undo step. */
+  commitChange(mergeKey?: string): void;
   /** Something changed while dragging/typing (cheap refresh of side panels). */
   liveChanged(): void;
   selectionChanged(id: string | null): void;
@@ -108,14 +139,16 @@ export interface EditorHost {
 
 type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'p1' | 'p2' | 'anchor' | 'cw' | 'dest';
 
-const CROP_ID = '__crop__';
+/** Selection id of the export region (crop). */
+export const CROP_ID = '__crop__';
 
+/** `dismiss`: the press also closed a note or the text being typed; as a plain click it does nothing more. */
 type Drag =
   | { mode: 'pan'; sx: number; sy: number; tx0: number; ty0: number }
-  | { mode: 'draw'; ann: Annotation; start: Pt; moved: boolean; sx: number; sy: number }
+  | { mode: 'draw'; ann: Annotation; start: Pt; moved: boolean; sx: number; sy: number; dismiss: boolean }
   | { mode: 'move'; id: string; start: Pt; orig: Annotation; moved: boolean; sx: number; sy: number }
   | { mode: 'handle'; id: string; handle: HandleId; start: Pt; orig: Annotation | Rect; moved: boolean }
-  | { mode: 'crop'; start: Pt; moved: boolean; sx: number; sy: number }
+  | { mode: 'crop'; start: Pt; moved: boolean; sx: number; sy: number; orig?: Rect; dismiss: boolean }
   | { mode: 'moveCrop'; start: Pt; orig: Rect };
 
 export class Editor {
@@ -201,7 +234,8 @@ export class Editor {
         this.commitTextEdit();
       }
     });
-    this.textEditor.addEventListener('blur', () => this.commitTextEdit());
+    // Clicking elsewhere finishes the text; the focus stays where the user clicked.
+    this.textEditor.addEventListener('blur', (e) => this.commitTextEdit(e.relatedTarget));
     this.textEditor.addEventListener('pointerdown', (e) => e.stopPropagation());
 
     this.noteText.addEventListener('input', () => this.onNoteInput());
@@ -211,6 +245,17 @@ export class Editor {
         e.stopPropagation();
         this.closeNote();
       }
+    });
+    // Focus moved to another control (a card's note, the Request box, the toolbar): the
+    // note is done. Not when the window merely lost focus (relatedTarget null).
+    this.notePopup.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget;
+      if (this.noteFor && next instanceof Node && !this.notePopup.contains(next)) this.closeNote(next);
+    });
+    // A click on the pop-up's own frame would hand the focus to the canvas (the nearest
+    // focusable ancestor) and close it: keep the focus in the note instead.
+    this.notePopup.addEventListener('mousedown', (e) => {
+      if (e.target !== this.noteText && !(e.target as Element).closest('button')) e.preventDefault();
     });
     this.notePopup.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.notePopup.querySelector('.note-done')!.addEventListener('click', () => this.closeNote());
@@ -371,9 +416,7 @@ export class Editor {
         a.width = this.strokeWidth();
       }
     }
-    if (what === 'dash' && (a.kind === 'rect' || a.kind === 'ellipse' || a.kind === 'line' || a.kind === 'arrow')) {
-      a.dash = st.dash;
-    }
+    if (what === 'dash' && isDashable(a)) a.dash = st.dash;
     this.host.commitChange();
   }
 
@@ -385,6 +428,11 @@ export class Editor {
     this.updateCursor();
     this.renderCrop();
     this.renderSelection();
+    this.host.status(this.toolHint());
+  }
+
+  /** What the current tool does (the status line when nothing is selected). */
+  toolHint(): string {
     const hints: Record<Tool, string> = {
       select: 'Click a mark to select it, drag to move it. Enter adds a note, Delete removes it.',
       pan: 'Drag to pan. Ctrl+wheel zooms.',
@@ -401,7 +449,7 @@ export class Editor {
       pin: 'Click to drop a numbered pin and type its note.',
       crop: 'Drag to choose the exported region. Drag inside it to move it.',
     };
-    this.host.status(hints[t]);
+    return hints[this.tool];
   }
 
   setModifier(key: 'space' | 'ctrl', down: boolean): void {
@@ -434,6 +482,8 @@ export class Editor {
   }
 
   select(id: string | null): void {
+    // A note pop-up belongs to one mark: selecting another one finishes it.
+    if (this.noteFor && this.noteFor !== id) this.closeNote();
     this.selectedId = id;
     this.renderSelection();
     this.renderCrop();
@@ -442,20 +492,25 @@ export class Editor {
 
   deleteSelected(): void {
     if (!this.surface) return;
+    // First: closing an editor can remove marks (an empty text, an unfinished move),
+    // so the index is looked up afterwards.
+    this.closeOverlays();
     if (this.selectedId === CROP_ID) {
+      if (!this.surface.crop) return;
       this.host.beginChange();
       this.surface.crop = undefined;
       this.host.commitChange();
       this.select(null);
+      this.host.status('Export region removed (Ctrl+Z to undo).');
       return;
     }
     const idx = this.surface.annotations.findIndex((a) => a.id === this.selectedId);
     if (idx < 0) return;
-    this.closeOverlays();
     this.host.beginChange();
-    this.surface.annotations.splice(idx, 1);
+    const [gone] = this.surface.annotations.splice(idx, 1);
     this.host.commitChange();
     this.select(null);
+    this.host.status(`${kindLabel(gone)} deleted (Ctrl+Z to undo).`);
   }
 
   nudge(dx: number, dy: number): void {
@@ -463,7 +518,7 @@ export class Editor {
     if (!a) return;
     this.host.beginChange();
     translate(a, dx / this.z, dy / this.z);
-    this.host.commitChange();
+    this.host.commitChange(`nudge:${a.id}`); // a held arrow key: one undo step
   }
 
   /** Enter on a selection: edit text, or open the note pop-up. */
@@ -664,14 +719,12 @@ export class Editor {
 
   private onPointerDown(e: PointerEvent): void {
     if (!this.surface) return;
-    if (this.editing) {
-      this.commitTextEdit();
-      return;
-    }
-    if (this.noteFor) {
-      this.closeNote();
-      return;
-    }
+    // A press while text or a note is open finishes it. As a drag it then does what it
+    // does (draws, moves, pans): the first drag after a note isn't lost. As a plain
+    // click it only closes (`dismiss`), so no stray mark appears.
+    const dismiss = !!this.editing || !!this.noteFor;
+    if (this.editing) this.commitTextEdit();
+    if (this.noteFor) this.closeNote();
     this.vp.focus({ preventScroll: true });
     const panning = e.button === 1 || (e.button === 0 && (this.spaceDown || this.tool === 'pan'));
     if (panning) {
@@ -708,7 +761,7 @@ export class Editor {
           this.drag = { mode: 'move', id: hit.id, start: p, orig: structuredClone(hit), moved: false, sx: e.clientX, sy: e.clientY };
         } else if (this.surface.crop && rectContains(this.surface.crop, p)) {
           this.select(CROP_ID);
-        } else {
+        } else if (!dismiss) {
           this.select(null);
         }
         return;
@@ -719,7 +772,8 @@ export class Editor {
           this.drag = { mode: 'moveCrop', start: p, orig: { ...this.surface.crop } };
         } else {
           this.host.beginChange();
-          this.drag = { mode: 'crop', start: p, moved: false, sx: e.clientX, sy: e.clientY };
+          const orig = this.surface.crop ? { ...this.surface.crop } : undefined;
+          this.drag = { mode: 'crop', start: p, moved: false, sx: e.clientX, sy: e.clientY, orig, dismiss };
         }
         return;
       }
@@ -730,6 +784,7 @@ export class Editor {
           this.startTextEdit(hit, false);
           return;
         }
+        if (dismiss) return;
         const fs = this.fontSize();
         const m = fontMetrics(fs, TEXT_WEIGHT);
         const a: TextAnn = {
@@ -755,6 +810,7 @@ export class Editor {
           this.drag = { mode: 'move', id: hit.id, start: p, orig: structuredClone(hit), moved: false, sx: e.clientX, sy: e.clientY };
           return;
         }
+        if (dismiss) return;
         const a: Annotation = {
           id: this.host.doc.newId(),
           kind: 'pin',
@@ -774,7 +830,7 @@ export class Editor {
       default: {
         const a = this.newDraft(tool, p);
         if (!a) return;
-        this.drag = { mode: 'draw', ann: a, start: p, moved: false, sx: e.clientX, sy: e.clientY };
+        this.drag = { mode: 'draw', ann: a, start: p, moved: false, sx: e.clientX, sy: e.clientY, dismiss };
         this.renderDraft(a);
       }
     }
@@ -936,32 +992,34 @@ export class Editor {
       case 'pan':
         return;
       case 'draw':
-        this.finishDraw(d.ann, d.moved, d.start);
+        this.finishDraw(d.ann, d.moved, d.start, d.dismiss);
         return;
       case 'move':
       case 'handle':
       case 'moveCrop':
         this.host.commitChange();
-        if (d.mode === 'handle' && d.id === CROP_ID) this.renderCrop();
+        // The crop just moved or resized is the selection: Delete removes it, not a mark.
+        if (d.mode === 'moveCrop' || d.id === CROP_ID) this.select(this.surface.crop ? CROP_ID : null);
         return;
       case 'crop': {
         if (d.moved) {
           const c = this.surface.crop;
-          if (c && (c.w * this.z < 4 || c.h * this.z < 4)) this.surface.crop = undefined;
-        } else {
-          // Plain click: clear a selection, keep the crop.
-          this.select(null);
+          // Too small to be meant (a slip of a few pixels): keep the crop there was.
+          if (c && (c.w * this.z < 4 || c.h * this.z < 4)) this.surface.crop = d.orig;
         }
         this.host.commitChange();
+        if (d.moved) this.select(this.surface.crop ? CROP_ID : null);
+        else if (!d.dismiss) this.select(null); // plain click: clear a selection, keep the crop
         this.renderCrop();
         return;
       }
     }
   }
 
-  private finishDraw(a: Annotation, moved: boolean, start: Pt): void {
+  private finishDraw(a: Annotation, moved: boolean, start: Pt, dismiss = false): void {
     this.renderDraft(null);
     if (!this.surface) return;
+    if (!moved && dismiss) return; // the click closed a note or text: that was all
     if (!moved && a.kind !== 'pen' && a.kind !== 'callout') {
       // A click with a drawing tool selects whatever is under the pointer.
       const hit = this.hitTest(start);
@@ -1028,6 +1086,22 @@ export class Editor {
     this.host.status('Move recorded. Enter adds a note. To adjust the target, drag its round handle in Select mode (V) or with Ctrl held.');
   }
 
+  /**
+   * Undo while a gesture is unfinished (a move waiting for its target; a new text or
+   * comment box with nothing typed yet): drop just that. Returns whether there was one.
+   */
+  dropUnfinished(): boolean {
+    if (this.pendingMove) {
+      this.cancelPendingMove();
+      return true;
+    }
+    if (this.editing?.isNew && !this.textEditor.value.trim()) {
+      this.commitTextEdit(); // removes it, being empty
+      return true;
+    }
+    return false;
+  }
+
   cancelPendingMove(): void {
     if (!this.pendingMove || !this.surface) return;
     const id = this.pendingMove.id;
@@ -1065,6 +1139,8 @@ export class Editor {
   }
 
   private onWheel(e: WheelEvent): void {
+    // Over the note pop-up the wheel scrolls the note (Ctrl+wheel still zooms).
+    if (!e.ctrlKey && !e.metaKey && e.target instanceof Node && this.notePopup.contains(e.target)) return;
     e.preventDefault();
     const scaleDelta = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
     if (e.ctrlKey || e.metaKey) {
@@ -1103,7 +1179,6 @@ export class Editor {
     this.host.beginChange();
     s.annotations.push(a);
     this.host.commitChange();
-    this.setTool('select');
     this.select(a.id);
   }
 
@@ -1170,7 +1245,8 @@ export class Editor {
     this.host.liveChanged();
   }
 
-  commitTextEdit(): void {
+  /** Finish inline text editing. `next`: where the focus is going (blur), if anywhere. */
+  commitTextEdit(next?: EventTarget | null): void {
     if (!this.editing || !this.surface) return;
     const a = this.editingAnn();
     this.editing = null;
@@ -1181,8 +1257,20 @@ export class Editor {
     }
     this.host.commitChange();
     if (a && !this.surface.annotations.includes(a)) this.select(null);
+    else this.host.selectionChanged(this.selectedId); // status: no longer "Type the text…"
     this.render();
-    this.vp.focus({ preventScroll: true });
+    this.refocus(next);
+  }
+
+  /**
+   * After an editor closes, keys go back to the canvas, unless the user put the focus
+   * somewhere else (a card's note, the Request box): taking it back would swallow
+   * that click and send the typing to the shortcuts.
+   */
+  private refocus(next: EventTarget | null = document.activeElement): void {
+    if (!(next instanceof Node) || next === document.body || next === this.textEditor || this.notePopup.contains(next)) {
+      this.vp.focus({ preventScroll: true });
+    }
   }
 
   // ---------------------------------------------------------------- notes
@@ -1235,25 +1323,27 @@ export class Editor {
   private onNoteInput(): void {
     const a = this.surface?.annotations.find((x) => x.id === this.noteFor);
     if (!a) return;
-    const wasNumbered = isNumbered(a);
     a.note = this.noteText.value;
-    if (wasNumbered !== isNumbered(a)) this.render();
-    else this.render();
-    this.updateNoteHeader();
+    // liveChanged() drops the cached numbering first: a first note numbers the mark.
     this.host.liveChanged();
+    this.render();
+    this.updateNoteHeader();
   }
 
-  closeNote(): void {
+  /** Close the note pop-up. `next`: where the focus is going, if it left the pop-up. */
+  closeNote(next?: EventTarget | null): void {
     if (!this.noteFor) return;
     this.noteFor = null;
     this.notePopup.hidden = true;
     this.host.commitChange();
-    this.vp.focus({ preventScroll: true });
+    this.refocus(next);
   }
 
+  /** Finish whatever is half done: inline text, a note pop-up, a move waiting for its target. */
   closeOverlays(): void {
     if (this.editing) this.commitTextEdit();
     if (this.noteFor) this.closeNote();
+    if (this.pendingMove) this.cancelPendingMove();
   }
 
   isTyping(): boolean {

@@ -281,7 +281,8 @@ export interface ExportPayload {
 export type WebviewToHost =
   | { type: 'ready' }
   | { type: 'export'; payload: ExportPayload }
-  | { type: 'saveSession'; sessionKey: string; session: SavedSession }
+  /** `sameBlobs`: blankBase and images left out, being the same as in this panel's last save. */
+  | { type: 'saveSession'; sessionKey: string; session: SavedSession; sameBlobs?: boolean }
   | { type: 'pickImage' }
   | { type: 'log'; level: 'info' | 'warn' | 'error'; message: string }
   | { type: 'openSettings' }

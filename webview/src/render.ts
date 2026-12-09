@@ -36,11 +36,7 @@ export function surfaceUnit(width: number, height: number): number {
   return Math.max(0.6, Math.max(width, height) / 1200);
 }
 
-export function isNumbered(a: Annotation): boolean {
-  if (a.kind === 'pin') return true;
-  if (a.kind === 'text' || a.kind === 'callout') return false;
-  return !!a.note && a.note.trim().length > 0;
-}
+export { isNumbered } from './model';
 
 export function badgeRadius(unit: number): number {
   return 11 * unit;

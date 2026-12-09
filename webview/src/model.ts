@@ -1,5 +1,13 @@
 import type { Annotation, Rect, SavedSession, SavedSurface, SourceKind } from '../../shared/protocol';
-import { isNumbered } from './render';
+
+// No DOM here: the model is unit-tested in Node (test/unit/model.test.ts).
+
+/** Marks that get a number (in the legend and the notes): pins, and marks with a note. */
+export function isNumbered(a: Annotation): boolean {
+  if (a.kind === 'pin') return true;
+  if (a.kind === 'text' || a.kind === 'callout') return false;
+  return !!a.note && a.note.trim().length > 0;
+}
 
 export interface Surface {
   /** "main" for images and blank canvases, "p<N>" for PDF pages. */
@@ -11,9 +19,18 @@ export interface Surface {
   crop?: Rect;
 }
 
-/** Undo state: marks and crops only (the request textarea has its own native undo). */
+/**
+ * Undo state: marks and crops of every page, restored pages not opened yet included
+ * (the request textarea has its own native undo).
+ */
 interface Snapshot {
   s: { k: string; a: Annotation[]; c?: Rect }[];
+}
+
+/** Page number of a surface key ("p3" → 3; "main" → 0). */
+function pageOfKey(key: string): number {
+  const m = /^p(\d+)$/.exec(key);
+  return m ? Number(m[1]) : 0;
 }
 
 export class DocModel {
@@ -88,21 +105,28 @@ export class DocModel {
   }
 
   /**
-   * Numbering of numbered marks, in page order then drawing order: across all
-   * surfaces, or only `only` (the one page an annotator opened on a single page shows).
+   * Numbering of numbered marks, in page order then drawing order: across all pages
+   * (restored ones not opened yet too, as the export numbers them), or only `only`
+   * (the one page an annotator opened on a single page shows).
    */
   numbering(only?: string): Map<string, number> {
+    const pages: { key: string; page: number; annotations: Annotation[] }[] = [];
+    for (const s of this.surfaces.values()) pages.push({ key: s.key, page: s.page ?? 0, annotations: s.annotations });
+    for (const [key, p] of this.pending) pages.push({ key, page: pageOfKey(key), annotations: p.annotations });
+    pages.sort((a, b) => a.page - b.page);
     const m = new Map<string, number>();
     let n = 1;
-    for (const s of this.ordered()) {
+    for (const s of pages) {
       if (only !== undefined && s.key !== only) continue;
       for (const a of s.annotations) if (isNumbered(a)) m.set(a.id, n++);
     }
     return m;
   }
 
-  find(id: string): { surface: Surface; ann: Annotation; index: number } | undefined {
+  /** A mark by id, on surface `key` if given (cards know their page). */
+  find(id: string, key?: string): { surface: Surface; ann: Annotation; index: number } | undefined {
     for (const s of this.surfaces.values()) {
+      if (key !== undefined && s.key !== key) continue;
       const index = s.annotations.findIndex((a) => a.id === id);
       if (index >= 0) return { surface: s, ann: s.annotations[index], index };
     }
@@ -120,18 +144,27 @@ export class DocModel {
     const snap: Snapshot = {
       s: [...this.surfaces.values()].map((s) => ({ k: s.key, a: s.annotations, c: s.crop })),
     };
+    for (const [k, p] of this.pending) snap.s.push({ k, a: p.annotations, c: p.crop });
     return JSON.stringify(snap);
   }
 
+  /**
+   * Back to a snapshot. A page opened since it was taken gets its marks from it (they
+   * were pending then); one not opened yet stays pending, with the snapshot's marks.
+   */
   restoreSnapshot(json: string): void {
     const snap = JSON.parse(json) as Snapshot;
     const seen = new Set<string>();
+    this.pending = new Map();
     for (const e of snap.s) {
       const s = this.surfaces.get(e.k);
-      if (!s) continue;
-      s.annotations = e.a;
-      s.crop = e.c;
-      seen.add(e.k);
+      if (s) {
+        s.annotations = e.a;
+        s.crop = e.c;
+        seen.add(e.k);
+      } else if (e.a.length || e.c) {
+        this.pending.set(e.k, { annotations: e.a, crop: e.c });
+      }
     }
     for (const s of this.surfaces.values()) {
       if (!seen.has(s.key)) {
@@ -166,15 +199,20 @@ export class DocModel {
     };
   }
 
-  /** Load a saved session; surfaces that already exist get their marks immediately. */
+  /**
+   * Load a saved session. Its marks join any already made: pages already open get
+   * them at once, the others when opened. Ids and image keys already in use are
+   * renumbered, so a mark is never mistaken for another. Text already typed into the
+   * Request and export name boxes is kept.
+   */
   loadSession(session: SavedSession): void {
-    this.instruction = session.instruction ?? '';
-    this.label = session.exportLabel ?? '';
-    if (session.images) for (const [k, v] of Object.entries(session.images)) this.images.set(k, v);
+    if (!this.instruction.trim()) this.instruction = session.instruction ?? '';
+    if (!this.label.trim()) this.label = session.exportLabel ?? '';
     if (session.blankBase) this.blankBase = session.blankBase;
+    const surfaces = structuredClone(session.surfaces);
     let maxSeq = 0;
     let maxImg = 0;
-    for (const [key, saved] of Object.entries(session.surfaces)) {
+    for (const saved of Object.values(surfaces)) {
       for (const a of saved.annotations) {
         const n = parseInt(a.id.slice(1), 36);
         if (Number.isFinite(n)) maxSeq = Math.max(maxSeq, n);
@@ -183,16 +221,37 @@ export class DocModel {
           if (m) maxImg = Math.max(maxImg, Number(m[1]));
         }
       }
-      const s = this.surfaces.get(key);
-      if (s) {
-        s.annotations = saved.annotations;
-        s.crop = saved.crop;
-      } else {
-        this.pending.set(key, saved);
-      }
     }
     this.seq = Math.max(this.seq, maxSeq + 1);
     this.imgSeq = Math.max(this.imgSeq, maxImg + 1);
+    const srcMap = new Map<string, string>();
+    for (const [k, v] of Object.entries(session.images ?? {})) {
+      const mine = this.images.get(k);
+      if (mine !== undefined && mine !== v) {
+        const nk = `img:${this.imgSeq++}`;
+        srcMap.set(k, nk);
+        this.images.set(nk, v);
+      } else {
+        this.images.set(k, v);
+      }
+    }
+    const used = new Set<string>();
+    for (const s of this.surfaces.values()) for (const a of s.annotations) used.add(a.id);
+    for (const p of this.pending.values()) for (const a of p.annotations) used.add(a.id);
+    for (const [key, saved] of Object.entries(surfaces)) {
+      for (const a of saved.annotations) {
+        if (used.has(a.id)) a.id = this.newId();
+        used.add(a.id);
+        if (a.kind === 'image') a.src = srcMap.get(a.src) ?? a.src;
+      }
+      const into = this.surfaces.get(key) ?? this.pending.get(key);
+      if (into) {
+        into.annotations = [...into.annotations, ...saved.annotations];
+        into.crop ??= saved.crop;
+      } else if (saved.annotations.length || saved.crop) {
+        this.pending.set(key, saved);
+      }
+    }
   }
 
   clearAll(): void {
@@ -207,20 +266,30 @@ export class DocModel {
 export class History {
   private undoStack: string[] = [];
   private redoStack: string[] = [];
+  /** The last step's merge key and time: repeats of one action (nudges) within a second make one step. */
+  private last: { key: string; at: number } | null = null;
 
-  push(snapshot: string): void {
+  push(snapshot: string, mergeKey?: string): void {
+    const now = performance.now();
+    this.redoStack.length = 0;
+    if (mergeKey !== undefined && this.last?.key === mergeKey && now - this.last.at < 1000) {
+      this.last.at = now; // same burst: the step before it already holds the state to go back to
+      return;
+    }
+    this.last = mergeKey !== undefined ? { key: mergeKey, at: now } : null;
     this.undoStack.push(snapshot);
     if (this.undoStack.length > 300) this.undoStack.shift();
-    this.redoStack.length = 0;
   }
 
   undo(current: string): string | undefined {
+    this.last = null;
     const s = this.undoStack.pop();
     if (s !== undefined) this.redoStack.push(current);
     return s;
   }
 
   redo(current: string): string | undefined {
+    this.last = null;
     const s = this.redoStack.pop();
     if (s !== undefined) this.undoStack.push(current);
     return s;

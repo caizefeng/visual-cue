@@ -12,7 +12,7 @@ import type {
 } from '../../shared/protocol';
 import { toArrayBuffer, toBytes } from '../../shared/bytes';
 import { mostVisiblePage, PAGE_GAP, pageHeightPx, viewerLayout } from '../../shared/viewerpage';
-import { DEFAULT_SIZES, Editor, EditorHost, kindLabel, SIZE_NAMES, SizeKind, sizeKindOf, sizeKindOfTool, Tool } from './editor';
+import { CROP_ID, DEFAULT_SIZES, Editor, EditorHost, isDashable, kindLabel, SIZE_NAMES, SizeKind, sizeIndexOf, sizeKindOf, sizeKindOfTool, Tool } from './editor';
 import { BaseSource, exportSurface, ExportEnv } from './exporter';
 import { ICONS } from './icons';
 import { DocModel, History, Surface } from './model';
@@ -102,6 +102,11 @@ async function blobToDataUrl(b: Blob): Promise<string> {
   });
 }
 
+/** A control that takes typing (keys there are text, not shortcuts). */
+function isTextField(el: Element | null): boolean {
+  return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement || (el instanceof HTMLElement && el.isContentEditable);
+}
+
 async function loadImg(src: string): Promise<HTMLImageElement> {
   const img = new Image();
   img.src = src;
@@ -124,6 +129,8 @@ export class App implements EditorHost {
   private renderTimer = 0;
   private saveTimer = 0;
   private saveDirty = false;
+  /** The pasted base and the placed images' keys in the last save sent (see saveNow). */
+  private sentBlobs: { base?: string; images: string } | null = null;
   private busy = false;
   private colorIdx = 0;
   private sizes: Record<SizeKind, number> = { ...DEFAULT_SIZES };
@@ -137,6 +144,11 @@ export class App implements EditorHost {
   private thumbQueue: number[] = [];
   private thumbBusy = false;
   private thumbsDone = new Set<number>();
+  /** When the keyboard ran our undo / redo, in case VS Code's own Undo / Redo follows (see hookHostUndo). */
+  private keyUndos: number[] = [];
+  private keyRedos: number[] = [];
+  /** VS Code Undo / Redo calls seen in here (diagnostics; the E2E test prints them). */
+  readonly hostUndo = { run: 0, echoes: 0, text: 0, slowestEchoMs: 0 };
   private ui!: {
     root: HTMLDivElement;
     toolbar: HTMLElement;
@@ -169,6 +181,7 @@ export class App implements EditorHost {
     this.buildUi();
     this.editor = new Editor(this.ui.viewport, this);
     this.bindKeys();
+    this.hookHostUndo();
     window.addEventListener('paste', (e) => this.onPaste(e));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.saveNow();
@@ -212,6 +225,9 @@ export class App implements EditorHost {
   private async start(init: InitMessage): Promise<void> {
     this.init = init;
     this.doc = new DocModel(init.kind);
+    // Typed while the file was on its way (seconds, for a large PDF over SSH): keep it.
+    this.doc.instruction = this.ui.instruction.value;
+    this.doc.label = this.ui.label.value;
     this.history = new History();
     this.ui.statusSrc.textContent = init.title;
     document.title = init.title;
@@ -255,8 +271,8 @@ export class App implements EditorHost {
       this.ui.loading.hidden = true;
     }
     if (init.restore) this.offerRestore(init.restore);
-    this.refreshList(true);
-    this.ui.viewport.focus({ preventScroll: true });
+    this.refreshList();
+    if (!isTextField(document.activeElement)) this.ui.viewport.focus({ preventScroll: true });
   }
 
   private async decodeImage(bytes: Uint8Array, mime: string): Promise<{ el: HTMLImageElement | HTMLCanvasElement; w: number; h: number }> {
@@ -296,8 +312,9 @@ export class App implements EditorHost {
     const no = h('button', 'small', 'Dismiss');
     yes.onclick = async () => {
       b.hidden = true;
+      this.editor.closeOverlays();
       this.beginChange();
-      this.doc.loadSession(session);
+      this.doc.loadSession(session); // joins the marks made since opening; typed text is kept
       if (session.blankBase && this.init?.kind === 'blank') {
         const img = await loadImg(session.blankBase);
         this.blankBaseEl = img;
@@ -312,8 +329,9 @@ export class App implements EditorHost {
       this.ui.instruction.value = this.doc.instruction;
       this.ui.label.value = this.doc.label;
       this.commitChange();
+      this.scheduleSave(); // also when only the Request came back
       this.editor.render();
-      this.refreshList(true);
+      this.refreshList();
       this.markThumbs();
       const pages = this.doc.annotatedPages();
       this.toast(`Restored ${n} mark${n === 1 ? '' : 's'}${pages.length ? ` on page${pages.length > 1 ? 's' : ''} ${pages.join(', ')}` : ''}.`, 'ok');
@@ -374,9 +392,13 @@ export class App implements EditorHost {
       b.onclick = fn;
       return b;
     };
+    const undoBtn = mk('undo', 'Undo (Ctrl+Z)', () => this.undo());
+    const redoBtn = mk('redo', 'Redo (Ctrl+Shift+Z)', () => this.redo());
+    // No focus on press: the text being typed stays open, so Undo can drop a new, empty one alone.
+    for (const b of [undoBtn, redoBtn]) b.addEventListener('mousedown', (e) => e.preventDefault());
     edit.append(
-      mk('undo', 'Undo (Ctrl+Z)', () => this.undo()),
-      mk('redo', 'Redo (Ctrl+Shift+Z)', () => this.redo()),
+      undoBtn,
+      redoBtn,
       mk('trash', 'Delete selected mark (Del)', () => this.editor.deleteSelected()),
       mk('clear', 'Clear all marks on this page', () => this.clearPage()),
     );
@@ -400,8 +422,15 @@ export class App implements EditorHost {
     pageInput.title = 'Page (PageUp / PageDown)';
     pageInput.onchange = () => {
       const n = parseInt(pageInput.value, 10);
+      pageInput.value = String(this.page); // a bad entry shows the page again; a good one is set when it shows
       if (Number.isFinite(n)) void this.gotoPage(n);
     };
+    pageInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      if (e.key === 'Escape') pageInput.value = String(this.page);
+      this.ui.viewport.focus({ preventScroll: true }); // the blur commits; keys are shortcuts again
+    });
     const pageCount = h('span', 'page-count');
     pager.append(
       mk('prev', 'Previous page (PageUp)', () => void this.gotoPage(this.page - 1)),
@@ -419,6 +448,9 @@ export class App implements EditorHost {
     canvasSel.onchange = () => {
       const p = CANVAS_PRESETS[Number(canvasSel.value)];
       if (p) this.setCanvasSize(p.w, p.h);
+      // Keys go to the canvas again: a focused list would take the next shortcut
+      // letter or arrow key as another size.
+      this.ui.viewport.focus({ preventScroll: true });
     };
     canvasGroup.appendChild(canvasSel);
     toolbar.appendChild(canvasGroup);
@@ -524,7 +556,6 @@ export class App implements EditorHost {
       pasteHint,
     };
     this.setColor(0);
-    this.syncSizeButtons();
   }
 
   private syncCanvasSelect(): void {
@@ -568,46 +599,66 @@ export class App implements EditorHost {
     for (const b of this.ui.toolbar.querySelectorAll<HTMLButtonElement>('button.tool')) {
       b.classList.toggle('active', b.dataset.tool === t);
     }
-    this.syncSizeButtons();
+    this.syncStyleButtons();
+  }
+
+  /**
+   * The mark the colour, size and dash controls show and change: the selected one, in
+   * Select mode. Otherwise they show the style for the next mark.
+   */
+  private styleTarget() {
+    return this.editor?.tool === 'select' ? this.editor.selected() : undefined;
   }
 
   private setColor(i: number): void {
     this.colorIdx = i;
-    for (const b of this.ui.toolbar.querySelectorAll<HTMLButtonElement>('button.swatch')) {
-      b.classList.toggle('active', b.dataset.color === String(i));
-    }
     this.editor?.applyStyleToSelection('color');
+    this.syncStyleButtons();
   }
 
   /** What the size buttons set: the current tool's kind, else the selected mark's. */
   private sizeKind(): SizeKind {
     const fromTool = this.editor ? sizeKindOfTool(this.editor.tool) : 'stroke';
     if (fromTool) return fromTool;
-    const id = this.editor.selectedId;
-    const a = id ? this.doc.find(id)?.ann : undefined;
+    const a = this.editor.selected();
     return (a && sizeKindOf(a)) || 'stroke';
+  }
+
+  /** The size step shown: the selected mark's own in Select mode, else the preset. */
+  private sizeIndex(): number {
+    const a = this.styleTarget();
+    return (a && sizeIndexOf(a, this.editor.unit)) ?? this.sizes[this.sizeKind()];
   }
 
   private setSize(i: number): void {
     this.sizes[this.sizeKind()] = Math.max(0, Math.min(SIZE_NAMES.length - 1, i));
-    this.syncSizeButtons();
     this.editor?.applyStyleToSelection('size');
+    this.syncStyleButtons();
   }
 
-  private syncSizeButtons(): void {
+  private syncStyleButtons(): void {
+    const a = this.styleTarget();
+    const color = a ? COLORS.findIndex((c) => c.toLowerCase() === a.color.toLowerCase()) : this.colorIdx;
+    for (const b of this.ui.toolbar.querySelectorAll<HTMLButtonElement>('button.swatch')) {
+      b.classList.toggle('active', b.dataset.color === String(color));
+    }
     const kind = this.sizeKind();
+    const size = this.sizeIndex();
     const what = kind === 'text' ? 'Text size' : kind === 'highlight' ? 'Highlighter width' : 'Line width';
     for (const b of this.ui.toolbar.querySelectorAll<HTMLButtonElement>('button.size')) {
       const i = Number(b.dataset.size);
-      b.classList.toggle('active', i === this.sizes[kind]);
+      b.classList.toggle('active', i === size);
       b.title = `${what} ${SIZE_NAMES[i]} ([ and ] to change)`;
     }
+    const dash = a && isDashable(a) ? !!a.dash : this.dash;
+    this.ui.toolbar.querySelector('button.dash')!.classList.toggle('active', dash);
   }
 
   private toggleDash(): void {
-    this.dash = !this.dash;
-    this.ui.toolbar.querySelector('button.dash')!.classList.toggle('active', this.dash);
+    const a = this.styleTarget();
+    this.dash = a && isDashable(a) ? !a.dash : !this.dash; // a selected mark: the opposite of its own
     this.editor.applyStyleToSelection('dash');
+    this.syncStyleButtons();
   }
 
   style(): { color: string; size: Record<SizeKind, number>; dash: boolean } {
@@ -642,34 +693,43 @@ export class App implements EditorHost {
     if (this.pendingSnap === null) this.pendingSnap = this.doc.snapshot();
   }
 
-  commitChange(): void {
+  commitChange(mergeKey?: string): void {
+    // A click that selects, or a note opened and closed, changes nothing: no undo step, no save.
+    let changed = true;
     if (this.pendingSnap !== null) {
-      if (this.doc.snapshot() !== this.pendingSnap) this.history.push(this.pendingSnap);
+      changed = this.doc.snapshot() !== this.pendingSnap;
+      if (changed) this.history.push(this.pendingSnap, mergeKey);
       this.pendingSnap = null;
     }
     this.numCache = null;
     this.editor.render();
     this.refreshList();
     this.markThumbs();
-    this.scheduleSave();
+    if (changed) this.scheduleSave();
   }
 
   liveChanged(): void {
     this.numCache = null;
     this.syncListValues();
+    this.scheduleSave(); // a note being typed is kept even if the tab closes before it is done
   }
 
   selectionChanged(id: string | null): void {
+    const key = this.editor.surface?.key;
     for (const li of this.ui.marks.querySelectorAll<HTMLLIElement>('li.mark')) {
-      const on = li.dataset.id === id;
+      const on = li.dataset.id === id && li.dataset.key === key;
       li.classList.toggle('selected', on);
       if (on && !li.contains(document.activeElement)) li.scrollIntoView({ block: 'nearest' });
     }
-    this.syncSizeButtons();
-    const a = id ? this.doc.find(id)?.ann : undefined;
+    this.syncStyleButtons();
+    const a = id ? this.editor.selected() : undefined;
     if (a) {
       const adjust = this.editor.tool === 'select' ? 'drag it or its handles to adjust' : 'V (or hold Ctrl) to drag/resize';
       this.status(`${kindLabel(a)} selected. Enter: ${a.kind === 'text' || a.kind === 'callout' ? 'edit text' : 'add a note'} · Del: delete · arrows: nudge · ${adjust}.`);
+    } else if (id === CROP_ID) {
+      this.status('Export region selected. Del removes it; drag it or its handles to adjust.');
+    } else {
+      this.status(this.editor.toolHint());
     }
   }
 
@@ -691,6 +751,7 @@ export class App implements EditorHost {
   // ================================================================ undo
 
   private undo(): void {
+    if (this.editor.dropUnfinished()) return; // a move waiting for its target, an empty new text: just that
     this.editor.closeOverlays();
     const prev = this.history.undo(this.doc.snapshot());
     if (prev === undefined) return this.status('Nothing to undo.');
@@ -709,7 +770,7 @@ export class App implements EditorHost {
     this.numCache = null;
     this.editor.select(null);
     this.editor.render();
-    this.refreshList(true);
+    this.refreshList();
     this.markThumbs();
     this.scheduleSave();
   }
@@ -742,14 +803,21 @@ export class App implements EditorHost {
       }
       if (typing) return;
       const k = e.key.toLowerCase();
+      // VS Code runs its own Undo / Redo in here after these keys: see hookHostUndo.
       if (mod && k === 'z' && !e.shiftKey) {
         e.preventDefault();
+        this.keyUndos.push(performance.now());
         this.undo();
         return;
       }
       if (mod && ((k === 'z' && e.shiftKey) || k === 'y')) {
         e.preventDefault();
+        this.keyRedos.push(performance.now());
         this.redo();
+        return;
+      }
+      if (mod && k === 'a') {
+        e.preventDefault(); // not "select all the text in the panel"
         return;
       }
       if (e.key === ' ') {
@@ -807,10 +875,10 @@ export class App implements EditorHost {
           this.editor.fit();
           return;
         case '[':
-          this.setSize(this.sizes[this.sizeKind()] - 1);
+          this.setSize(this.sizeIndex() - 1);
           return;
         case ']':
-          this.setSize(this.sizes[this.sizeKind()] + 1);
+          this.setSize(this.sizeIndex() + 1);
           return;
       }
       if (/^[1-8]$/.test(e.key)) {
@@ -831,6 +899,42 @@ export class App implements EditorHost {
       this.editor.setModifier('space', false);
       this.editor.setModifier('ctrl', false);
     });
+  }
+
+  /**
+   * In a focused webview VS Code turns Ctrl+Z / Ctrl+Y into its own Undo / Redo
+   * commands, which call document.execCommand('undo' | 'redo') here, after our keydown
+   * handler already undid a mark. The browser's undo would then also undo the text
+   * typed last in any field, focused or not, and that field's input event would carry
+   * it into the marks: Ctrl+Z on a box erased the Request text or a card's note.
+   * VS Code sees the key whatever we do, and its echo comes within moments. So: in a
+   * text field it is the text undo the user wants and goes through; elsewhere it is
+   * ours, already done by the key (skipped), or from VS Code's Edit menu (run).
+   */
+  private hookHostUndo(): void {
+    const native = document.execCommand.bind(document);
+    document.execCommand = (command: string, showUI?: boolean, value?: string): boolean => {
+      const field = isTextField(document.activeElement);
+      if (command === 'selectAll' && !field) return true;
+      if (command !== 'undo' && command !== 'redo') return native(command, showUI, value);
+      if (field) {
+        this.hostUndo.text++;
+        return native(command, showUI, value);
+      }
+      const keyed = command === 'undo' ? this.keyUndos : this.keyRedos;
+      const now = performance.now();
+      while (keyed.length && now - keyed[0] > 1000) keyed.shift();
+      const key = keyed.shift();
+      if (key !== undefined) {
+        this.hostUndo.echoes++;
+        this.hostUndo.slowestEchoMs = Math.max(this.hostUndo.slowestEchoMs, Math.round(now - key));
+      } else {
+        this.hostUndo.run++;
+        if (command === 'undo') this.undo();
+        else this.redo();
+      }
+      return true;
+    };
   }
 
   // ================================================================ PDF
@@ -860,9 +964,14 @@ export class App implements EditorHost {
   }
 
   async gotoPage(n: number, focus?: Pt): Promise<void> {
-    if (!this.pdf) return;
+    await (await this.showPage(n, focus))?.rendered;
+  }
+
+  /** Switch to page n once its size is known; `rendered` settles when the sharp render is in. */
+  private async showPage(n: number, focus?: Pt): Promise<{ rendered: Promise<void> } | undefined> {
+    if (!this.pdf) return undefined;
     n = Math.min(Math.max(1, n), this.pdf.numPages);
-    if (n === this.page && this.editor.surface?.page === n && !focus) return;
+    if (n === this.page && this.editor.surface?.page === n && !focus) return undefined;
     this.editor.closeOverlays();
     const size = await this.pdf.pageSize(n);
     this.page = n;
@@ -890,10 +999,10 @@ export class App implements EditorHost {
       t.classList.toggle('active', on);
       if (on) t.scrollIntoView({ block: 'nearest' });
     }
-    this.refreshList(this.singlePage);
+    this.refreshList();
     this.vscode.setState({ page: n });
     this.post({ type: 'page', page: n, single: this.singlePage });
-    await this.renderPdfPage();
+    return { rendered: this.renderPdfPage() };
   }
 
   /**
@@ -1007,23 +1116,43 @@ export class App implements EditorHost {
 
   // ================================================================ marks list
 
-  refreshList(force = false): void {
+  /**
+   * Bring the list in line with the marks. Cards are kept per mark and updated in
+   * place: a card whose note or × has the focus survives every refresh. (Rebuilding
+   * the list replaced the element under the pointer and swallowed clicks, and skipping
+   * the rebuild while the list had the focus left deleted marks' cards behind.)
+   */
+  refreshList(): void {
     const list = this.ui.marks;
-    if (!force && list.contains(document.activeElement)) {
-      this.syncListValues();
-      return;
-    }
-    list.replaceChildren();
     const numbers = this.numbers();
     const scope = this.scope();
-    let total = 0;
+    // Keyed by kind too: a restored session can reuse an id for another kind of mark.
+    const old = new Map<string, HTMLLIElement>();
+    for (const li of list.querySelectorAll<HTMLLIElement>(':scope > li.mark')) old.set(`${li.dataset.key}/${li.dataset.id}/${li.dataset.kind}`, li);
+    const items: HTMLLIElement[] = [];
     for (const s of this.doc.ordered()) {
       if (scope !== undefined && s.key !== scope) continue;
       for (const a of s.annotations) {
-        list.appendChild(this.markItem(s, a, numbers));
-        total++;
+        const k = `${s.key}/${a.id}/${a.kind}`;
+        let li = old.get(k);
+        if (li) {
+          old.delete(k);
+          this.updateMarkItem(li, a, numbers);
+        } else {
+          li = this.markItem(s, a, numbers);
+        }
+        items.push(li);
       }
     }
+    for (const li of old.values()) li.remove();
+    for (const li of list.querySelectorAll(':scope > li:not(.mark)')) li.remove();
+    // New cards go in place; cards already in order are not moved (moving drops the focus).
+    let ref: ChildNode | null = list.firstChild;
+    for (const li of items) {
+      if (li === ref) ref = li.nextSibling;
+      else list.insertBefore(li, ref);
+    }
+    let total = items.length;
     if (scope !== undefined) {
       const others = this.doc.annotatedPages().filter((p) => `p${p}` !== scope);
       if (others.length) {
@@ -1042,49 +1171,75 @@ export class App implements EditorHost {
     this.ui.empty.hidden = total > 0;
   }
 
+  /**
+   * A card for a mark. Its handlers look the mark up by id when they run: undo and
+   * restore replace the mark objects, and the card outlives them.
+   */
   private markItem(s: Surface, a: Annotation, numbers: Map<string, number>): HTMLLIElement {
+    const id = a.id;
+    const key = s.key; // ids are unique, but the page is known: look there
     const li = h('li', 'mark');
-    li.dataset.id = a.id;
-    li.dataset.key = s.key;
-    if (a.id === this.editor.selectedId) li.classList.add('selected');
+    li.dataset.id = id;
+    li.dataset.key = key;
+    li.dataset.kind = a.kind;
     const head = h('div', 'mark-head');
     const badge = h('span', 'badge-slot');
-    const kind = h('span', 'kind', kindLabel(a));
+    const kind = h('span', 'kind');
     head.append(badge, kind);
     if (s.page && !this.singlePage) head.appendChild(h('span', 'where', `p. ${s.page}`));
     const del = h('button', 'del', '×');
     del.title = 'Delete mark';
     del.onclick = (ev) => {
       ev.stopPropagation();
-      void this.focusMark(s, a.id, false).then(() => this.editor.deleteSelected());
+      this.deleteMark(id, key);
     };
     head.appendChild(del);
-    head.onclick = () => void this.focusMark(s, a.id, true);
+    head.onclick = () => void this.focusMark(id, key, true);
     const ta = h('textarea', 'mark-note');
     ta.rows = 1;
     const isText = a.kind === 'text' || a.kind === 'callout';
-    ta.value = isText ? (a as { text: string }).text : a.note ?? '';
     ta.placeholder = isText ? 'Text' : a.kind === 'pin' ? 'Note for this pin' : 'Add a note (numbers the mark)…';
     ta.addEventListener('focus', () => {
-      void this.focusMark(s, a.id, false);
+      void this.focusMark(id, key, false);
       this.beginChange();
     });
     ta.addEventListener('input', () => {
-      if (isText) (a as { text: string }).text = ta.value;
-      else a.note = ta.value;
+      const m = this.doc.find(id, key)?.ann;
+      if (!m) return;
+      if (m.kind === 'text' || m.kind === 'callout') m.text = ta.value;
+      else m.note = ta.value;
       this.numCache = null;
       this.editor.render();
       this.syncListValues();
       this.autoGrow(ta);
+      this.scheduleSave(); // kept even if the tab closes before the card loses the focus
     });
-    ta.addEventListener('blur', () => this.commitChange());
+    ta.addEventListener('blur', () => this.noteEdited(id, key));
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') ta.blur();
     });
     li.append(head, ta);
-    this.paintBadge(badge, a, numbers);
+    this.updateMarkItem(li, a, numbers);
     requestAnimationFrame(() => this.autoGrow(ta));
     return li;
+  }
+
+  /** Show a mark's current state on its card (the note being typed is left alone). */
+  private updateMarkItem(li: HTMLLIElement, a: Annotation, numbers: Map<string, number>): void {
+    li.classList.toggle('selected', a.id === this.editor.selectedId);
+    const slot = li.querySelector<HTMLElement>('.badge-slot');
+    if (slot) this.paintBadge(slot, a, numbers);
+    const kind = li.querySelector('.kind');
+    const label = kindLabel(a);
+    if (kind && kind.textContent !== label) kind.textContent = label;
+    const ta = li.querySelector('textarea');
+    if (ta && ta !== document.activeElement) {
+      const v = a.kind === 'text' || a.kind === 'callout' ? a.text : a.note ?? '';
+      if (ta.value !== v) {
+        ta.value = v;
+        if (ta.isConnected) this.autoGrow(ta);
+      }
+    }
   }
 
   private autoGrow(ta: HTMLTextAreaElement): void {
@@ -1094,43 +1249,75 @@ export class App implements EditorHost {
 
   private paintBadge(slot: HTMLElement, a: Annotation, numbers: Map<string, number>): void {
     const num = numbers.get(a.id);
+    const key = `${num ?? ''}|${a.color}`;
+    if (slot.dataset.badge === key) return; // called per pointer move while dragging
+    slot.dataset.badge = key;
     slot.replaceChildren(Editor.badgeSvg(num ?? '', a.color));
     slot.classList.toggle('unnumbered', num === undefined);
   }
 
+  /** Cheap refresh while dragging or typing: numbers, labels and notes of the cards shown. */
   private syncListValues(): void {
     const numbers = this.numbers();
-    for (const li of this.ui.marks.querySelectorAll<HTMLLIElement>('li.mark')) {
-      const found = this.doc.find(li.dataset.id ?? '');
-      if (!found) continue;
-      const a = found.ann;
-      const slot = li.querySelector<HTMLElement>('.badge-slot');
-      if (slot) this.paintBadge(slot, a, numbers);
-      const kind = li.querySelector('.kind');
-      if (kind) kind.textContent = kindLabel(a);
-      const ta = li.querySelector('textarea');
-      if (ta && ta !== document.activeElement) {
-        const v = a.kind === 'text' || a.kind === 'callout' ? a.text : a.note ?? '';
-        if (ta.value !== v) {
-          ta.value = v;
-          this.autoGrow(ta);
-        }
-      }
+    for (const li of this.ui.marks.querySelectorAll<HTMLLIElement>(':scope > li.mark')) {
+      const a = this.doc.find(li.dataset.id ?? '', li.dataset.key)?.ann;
+      if (a) this.updateMarkItem(li, a, numbers);
     }
   }
 
-  private async focusMark(s: Surface, id: string, center: boolean): Promise<void> {
-    if (s.key !== this.doc.currentKey && s.page) await this.gotoPage(s.page);
+  /** The × on a card: delete that mark at once, on whatever page it is (no page switch, no selection). */
+  private deleteMark(id: string, key: string): void {
+    this.editor.closeOverlays(); // may itself remove marks (an empty text, an unfinished move)
+    const f = this.doc.find(id, key);
+    if (f) {
+      this.beginChange();
+      f.surface.annotations.splice(f.index, 1);
+      if (this.editor.selectedId === id && this.editor.surface === f.surface) this.editor.select(null);
+      this.commitChange();
+      this.status(`${kindLabel(f.ann)} deleted (Ctrl+Z to undo).`);
+    } else {
+      this.refreshList();
+    }
+    // The card and its × are gone: keys go to the canvas again.
+    this.ui.viewport.focus({ preventScroll: true });
+  }
+
+  /** A card's note (or text) lost the focus. A text emptied there goes, as on the canvas. */
+  private noteEdited(id: string, key: string): void {
+    const f = this.doc.find(id, key);
+    if (f && (f.ann.kind === 'text' || f.ann.kind === 'callout')) {
+      const text = f.ann.text.replace(/\s+$/, '');
+      if (text !== f.ann.text) {
+        this.beginChange();
+        f.ann.text = text;
+      }
+      if (!text.trim()) {
+        this.beginChange();
+        f.surface.annotations.splice(f.index, 1);
+        if (this.editor.selectedId === id && this.editor.surface === f.surface) this.editor.select(null);
+      }
+    }
+    this.commitChange();
+  }
+
+  /** Select a mark from its card; switches to its page first if needed (without waiting for the render). */
+  private async focusMark(id: string, key: string, center: boolean): Promise<void> {
+    let f = this.doc.find(id, key);
+    if (!f) return;
+    if (f.surface !== this.editor.surface) {
+      if (!f.surface.page) return;
+      await this.showPage(f.surface.page);
+      f = this.doc.find(id, key);
+      if (!f || f.surface !== this.editor.surface) return;
+    }
     this.editor.select(id);
     if (center) {
-      const a = this.doc.find(id)?.ann;
-      if (a) {
-        const b = annBounds(a, surfaceUnit(s.width, s.height));
-        const vr = this.ui.viewport.getBoundingClientRect();
-        const x = this.editor.tx + (b.x + b.w / 2) * this.editor.z;
-        const y = this.editor.ty + (b.y + b.h / 2) * this.editor.z;
-        if (x < 0 || y < 0 || x > vr.width || y > vr.height) this.editor.centerOn({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
-      }
+      const s = f.surface;
+      const b = annBounds(f.ann, surfaceUnit(s.width, s.height));
+      const vr = this.ui.viewport.getBoundingClientRect();
+      const x = this.editor.tx + (b.x + b.w / 2) * this.editor.z;
+      const y = this.editor.ty + (b.y + b.h / 2) * this.editor.z;
+      if (x < 0 || y < 0 || x > vr.width || y > vr.height) this.editor.centerOn({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
     }
   }
 
@@ -1181,12 +1368,14 @@ export class App implements EditorHost {
         this.editor.fit();
         this.ui.pasteHint.hidden = true;
         this.ui.canvasGroup.hidden = true;
+        this.ui.banner.hidden = true; // the saved session's marks were made on another picture
         this.toast(`Using ${name} (${img.naturalWidth}×${img.naturalHeight}) as the canvas. Start annotating.`, 'ok');
         this.scheduleSave();
         return;
       }
       const key = this.doc.addImage(dataUrl);
       this.editor.insertImageMark(key, img.naturalWidth, img.naturalHeight);
+      this.selectTool('select'); // to move and resize it (also lights up the Select button)
       this.toast(`Placed ${name}. Drag to move, corner handles to resize.`, 'ok');
     } catch (e) {
       this.toast(`Could not read the image: ${(e as Error).message}`, 'error');
@@ -1209,7 +1398,18 @@ export class App implements EditorHost {
     this.saveDirty = false;
     const session = this.doc.toSession(this.canvasSize);
     if (session.blankBase && session.blankBase.length > 12_000_000) session.blankBase = undefined;
-    this.post({ type: 'saveSession', sessionKey: this.init.sessionKey, session });
+    // A pasted screenshot or placed image can be megabytes, and over Remote-SSH every
+    // save crosses the network (twice: the host keeps it in VS Code's storage). Send
+    // them only when they changed; the host keeps the last ones it got.
+    const images = Object.keys(session.images ?? {}).sort().join('\n');
+    const sameBlobs = !!(session.blankBase || images) && this.sentBlobs?.base === session.blankBase && this.sentBlobs?.images === images;
+    if (sameBlobs) {
+      session.blankBase = undefined;
+      session.images = undefined;
+    } else {
+      this.sentBlobs = { base: session.blankBase, images };
+    }
+    this.post({ type: 'saveSession', sessionKey: this.init.sessionKey, session, ...(sameBlobs ? { sameBlobs } : {}) });
   }
 
   // ================================================================ export

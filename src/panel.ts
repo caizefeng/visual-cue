@@ -52,6 +52,8 @@ export class AnnotatorPanel {
   private readonly panel: vscode.WebviewPanel;
   private readonly key: string;
   private pastedBase = false;
+  /** The pasted base and placed images of this panel's last full save (saves without them reuse these). */
+  private lastBlobs?: { key: string; blankBase?: string; images?: Record<string, string> };
 
   static open(host: PanelHost, target: Target): void {
     const key = target.kind === 'blank' ? `blank:${++AnnotatorPanel.blankCounter}` : target.uri.toString();
@@ -134,7 +136,7 @@ export class AnnotatorPanel {
           await this.handleExport(m.payload);
           return;
         case 'saveSession':
-          await this.saveSession(m.sessionKey, m.session);
+          await this.saveSession(m.sessionKey, m.session, m.sameBlobs);
           return;
         case 'pickImage':
           await this.pickImage();
@@ -203,7 +205,17 @@ export class AnnotatorPanel {
     await w.postMessage(msg);
   }
 
-  private async saveSession(key: string, session: SavedSession): Promise<void> {
+  /**
+   * `sameBlobs`: the webview left out the pasted base and the placed images (often
+   * megabytes) because they didn't change; they are the ones it sent last.
+   */
+  private async saveSession(key: string, session: SavedSession, sameBlobs?: boolean): Promise<void> {
+    if (sameBlobs) {
+      const last = this.lastBlobs?.key === key ? this.lastBlobs : this.host.ctx.workspaceState.get<SavedSession>(key);
+      session = { ...session, blankBase: last?.blankBase, images: last?.images };
+    } else {
+      this.lastBlobs = { key, blankBase: session.blankBase, images: session.images };
+    }
     const json = JSON.stringify(session);
     if (json.length > 25_000_000) {
       this.host.log(`Session for ${key} too large to keep (${(json.length / 1e6).toFixed(1)} MB); not saved.`);
