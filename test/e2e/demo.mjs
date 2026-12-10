@@ -100,6 +100,14 @@ const posixPath = (p) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) =>
 
 // The terminal runs PowerShell without your profile (conda, prompt themes…), so it
 // loads VS Code's shell integration itself: Visual Cue sees `claude` running there.
+// Its prompt names only the paper's folder: the full path is under the home folder
+// (it would show the username) and too long for the panel. Shell integration wraps
+// the prompt function it finds, so that is defined first.
+function terminalCommand() {
+  const q = (s) => s.replace(/'/g, "''");
+  return `function global:prompt { 'PS ${q(path.basename(WS))}> ' }; . '${q(shellIntegrationScript())}'`;
+}
+
 function shellIntegrationScript() {
   const rel = path.join('resources', 'app', 'out', 'vs', 'workbench', 'contrib', 'terminal', 'common', 'scripts', 'shellIntegration.ps1');
   const dirs = ['', ...fs.readdirSync(CODE_DIR)].map((d) => path.join(CODE_DIR, d, rel));
@@ -200,7 +208,7 @@ function setup(claudeVersion) {
         'editor.minimap.enabled': false,
         'breadcrumbs.enabled': false,
         'terminal.integrated.profiles.windows': {
-          PowerShell: { path: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NoExit', '-Command', `. '${shellIntegrationScript()}'`] },
+          PowerShell: { path: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NoExit', '-Command', terminalCommand()] },
         },
         'terminal.integrated.defaultProfile.windows': 'PowerShell',
         'terminal.integrated.gpuAcceleration': 'off', // DOM renderer: the script reads the terminal text
@@ -397,7 +405,7 @@ const panelBox = (page) =>
 /** Start `claude` in a new terminal (panel on the right) and wait for its prompt. */
 async function startClaude(page) {
   await runCommand(page, 'Terminal: Create New Terminal');
-  await waitFor(async () => (await termLines(page)).some((l) => /PS [A-Za-z]:\\[^>]*>/.test(l)), 'PowerShell prompt', 60000, 500);
+  await waitFor(async () => (await termLines(page)).some((l) => /^PS [^>]*>/.test(l.trim())), 'PowerShell prompt', 60000, 500);
   await page.keyboard.type('claude', { delay: 20 });
   await page.keyboard.press('Enter');
   let quiet = 0;
