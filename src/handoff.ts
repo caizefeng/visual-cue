@@ -1,11 +1,11 @@
 // Handing exports to Claude Code when it runs outside VS Code (MobaXterm,
 // tmux, another terminal emulator): a "latest export" pointer file and a
-// /vl Claude Code skill that reads it. Pure text builders, unit-tested.
+// /cue Claude Code skill that reads it. Pure text builders, unit-tested.
 
 import { formatDate } from './notes';
 
-export const SKILL_NAME = 'vl';
-export const SKILL_MARKER = 'Written by Visual Link';
+export const SKILL_NAME = 'cue';
+export const SKILL_MARKER = 'Written by Visual Cue';
 
 export interface LatestInfo {
   createdAt: Date;
@@ -21,11 +21,11 @@ export interface LatestInfo {
 
 const code = (p: string) => `\`${p}\``;
 
-/** Contents of the pointer file (default ~/.visual-link/latest.md). */
+/** Contents of the pointer file (default ~/.visual-cue/latest.md). */
 export function buildLatest(i: LatestInfo): string {
   return [
     `<!-- ${SKILL_MARKER} (VS Code). The /${SKILL_NAME} Claude Code skill reads this file. -->`,
-    `# Latest Visual Link export (${formatDate(i.createdAt)})`,
+    `# Latest Visual Cue export (${formatDate(i.createdAt)})`,
     '',
     `- Notes file: ${code(i.notes)}`,
     `- Annotated image${i.images.length > 1 ? 's' : ''}: ${i.images.map(code).join(', ')}`,
@@ -41,7 +41,7 @@ export function buildLatest(i: LatestInfo): string {
 export function emptyLatest(): string {
   return [
     `<!-- ${SKILL_MARKER} (VS Code). The /${SKILL_NAME} Claude Code skill reads this file. -->`,
-    '# Latest Visual Link export',
+    '# Latest Visual Cue export',
     '',
     'Nothing exported yet. In VS Code: open a figure or PDF, click the ✎ button, draw, press Ctrl+Enter.',
     '',
@@ -61,22 +61,22 @@ export function readRule(file: string, home: string, caseInsensitive: boolean): 
   return `Read(/${f.startsWith('/') ? f : '/' + f})`;
 }
 
-/** SKILL.md for ~/.claude/skills/vl/: `/vl [request]` opens the latest export. */
+/** SKILL.md for ~/.claude/skills/cue/: `/cue [request]` opens the latest export. */
 export function buildSkill(latestFile: string, home: string, posix: boolean): string {
   const rules = [readRule(latestFile, home, !posix)];
-  if (posix) rules.push('Read(//**/.visual-link/**)');
+  if (posix) rules.push('Read(//**/.visual-cue/**)');
   const shown = latestFile.replace(/\\/g, '/');
   return [
     '---',
     `name: ${SKILL_NAME}`,
-    'description: Open the user\'s latest Visual Link annotation, i.e. a figure, PDF page or sketch they marked up in VS Code, with notes describing every mark. Use when the user types /vl or refers to their latest annotation, sketch or marked-up figure.',
+    'description: Open the user\'s latest Visual Cue annotation, i.e. a figure, PDF page or sketch they marked up in VS Code, with notes describing every mark. Use when the user types /cue or refers to their latest annotation, sketch or marked-up figure.',
     'argument-hint: "[what to change]"',
     `allowed-tools: ${rules.join(', ')}`,
     '---',
     '',
-    `<!-- ${SKILL_MARKER}: "Add /vl Skill to Claude Code". Re-run that command after changing visualLink.latestFile. -->`,
+    `<!-- ${SKILL_MARKER}: "Add /cue Skill to Claude Code". Re-run that command after changing visualCue.latestFile. -->`,
     '',
-    `My latest Visual Link annotation is described in ${code(shown)}.`,
+    `My latest Visual Cue annotation is described in ${code(shown)}.`,
     '',
     '1. Read that file. It holds my notes on every mark and the paths of the annotated image(s).',
     '2. Open every image it lists with the Read tool. Numbered marks in the images match the numbered notes. "LaTeX source" lines point at the .tex lines to change; "Figure file" points at the file to regenerate or edit.',

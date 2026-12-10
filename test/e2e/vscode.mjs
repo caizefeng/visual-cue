@@ -8,7 +8,7 @@
 // DevTools Protocol and checks: toolbar button on images / LaTeX Workshop
 // PDFs, export files, SyncTeX lookups, terminal targeting, "annotate PDF at
 // cursor", LaTeX Workshop's viewer tab, Claude Code outside VS Code (clipboard,
-// latest.md, /vl skill).
+// latest.md, /cue skill).
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,6 +26,7 @@ import {
   codeCli,
   connect,
   copyLocalExtension,
+  currentVsix,
   docToPage,
   dragDoc,
   extensionLog,
@@ -49,13 +50,14 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const keep = process.argv.includes('--keep');
-const WORK = process.env.E2E_DIR ?? path.join(os.tmpdir(), 'visual-link-e2e');
+const WORK = process.env.E2E_DIR ?? path.join(os.tmpdir(), 'visual-cue-e2e');
 const UD = path.join(WORK, 'user-data');
 const EXT = path.join(WORK, 'extensions');
 const WS = path.join(WORK, 'workspace');
 const PORT = 9333;
-const LATEST = path.join(WORK, 'home', '.visual-link', 'latest.md');
+const LATEST = path.join(WORK, 'home', '.visual-cue', 'latest.md');
 const CLAUDE_DIR = path.join(WORK, 'claude-config'); // CLAUDE_CONFIG_DIR of the test instance
+const OLD_SKILL = path.join(CLAUDE_DIR, 'skills', 'vl', 'SKILL.md');
 const FIXTURE_PREFIX = '/work/paper/./'; // SyncTeX input prefix in the fixture
 
 function setup() {
@@ -69,6 +71,9 @@ function setup() {
   for (const f of ['test.tex', 'test.pdf']) fs.copyFileSync(path.join(fx, f), path.join(WS, f));
   fs.copyFileSync(path.join(fx, 'figures', 'mock_fig.png'), path.join(WS, 'figures', 'mock_fig.png'));
   fs.writeFileSync(path.join(WS, 'CLAUDE.md'), '# test project\n');
+  // The /vl skill an earlier version (Visual Link) wrote: adding /cue replaces it.
+  fs.mkdirSync(path.dirname(OLD_SKILL), { recursive: true });
+  fs.writeFileSync(OLD_SKILL, '---\nname: vl\n---\n<!-- Written by Visual Link: "Add /vl Skill to Claude Code". -->\n');
   // Point the fixture's SyncTeX inputs at this copy.
   const sync = zlib.gunzipSync(fs.readFileSync(path.join(fx, 'test.synctex.gz'))).toString('utf8');
   fs.writeFileSync(path.join(WS, 'test.synctex.gz'), zlib.gzipSync(sync.split(FIXTURE_PREFIX).join(WS.replace(/\\/g, '/') + '/./')));
@@ -93,8 +98,8 @@ function setup() {
         'latex-workshop.view.pdf.viewer': 'tab',
         'latex-workshop.latex.autoBuild.run': 'never',
         'latex-workshop.message.update.show': false,
-        'visualLink.retentionDays': 0,
-        'visualLink.latestFile': LATEST,
+        'visualCue.retentionDays': 0,
+        'visualLink.latestFile': LATEST, // the pre-0.2.0 name of the setting still applies
         'window.dialogStyle': 'custom',
       },
       null,
@@ -102,7 +107,7 @@ function setup() {
     ),
   );
 
-  const vsix = fs.readdirSync(path.join(ROOT, 'dist-vsix')).filter((f) => f.endsWith('.vsix')).sort().pop();
+  const vsix = currentVsix(ROOT);
   if (!vsix) throw new Error('package first: npm run package');
   codeCli(['--user-data-dir', UD, '--extensions-dir', EXT, '--install-extension', path.join(ROOT, 'dist-vsix', vsix), '--force'], { stdio: 'pipe' });
   copyLocalExtension(EXT, 'james-yu.latex-workshop');
@@ -122,7 +127,7 @@ try {
   ({ browser, page } = await connect(PORT));
   await sleep(4000);
   await shot(page, 'workbench');
-  const outDir = path.join(WS, '.visual-link');
+  const outDir = path.join(WS, '.visual-cue');
 
   // ---- 1. image preview button → export → reference goes to the terminal running "claude"
   log('\n[1] image preview → annotate → export (to the terminal running "claude")');
@@ -140,7 +145,7 @@ try {
   const f1 = await annotatorFrame(page);
   check(true, 'annotator opened from the image preview title button');
   await shot(page, 'image_annotator');
-  await f1.evaluate(() => window.__visualLink.selectTool('rect'));
+  await f1.evaluate(() => window.__visualCue.selectTool('rect'));
   await dragDoc(page, f1, 1120, 40, 2160, 690);
   await f1.locator('.viewport').focus();
   await page.keyboard.press('Enter');
@@ -151,14 +156,14 @@ try {
   await f1.click('header.toolbar button.export');
   const files1 = await waitFor(() => exportsIn(outDir).filter((f) => f.endsWith('.md')).length >= 1 && exportsIn(outDir), 'export files', 30000);
   log('   files:', files1.join(', '));
-  check(files1.includes('.gitignore'), '.gitignore created in .visual-link/');
+  check(files1.includes('.gitignore'), '.gitignore created in .visual-cue/');
   check(files1.some((f) => /^mock_fig_\d{8}-\d{6}\.png$/.test(f)), 'annotated PNG written');
   const md1 = fs.readFileSync(path.join(outDir, files1.find((f) => f.endsWith('.md'))), 'utf8');
   check(/1\. \*\*Box\*\*.*“Make panel \(b\) larger”/.test(md1), 'notes contain the numbered box with its note');
   await sleep(1500);
   await shot(page, 'image_exported');
   const flat1 = (await terminalText(page)).replace(/\s+/g, ' ');
-  const inserted = /claude>:?\s*@\.visual-link\/mock_fig_\d{8}-\d{6}\.png @\.visual-link\/mock_fig_\d{8}-\d{6}\.md/.test(flat1);
+  const inserted = /claude>:?\s*@\.visual-cue\/mock_fig_\d{8}-\d{6}\.png @\.visual-cue\/mock_fig_\d{8}-\d{6}\.md/.test(flat1);
   check(inserted, 'reference typed into the terminal running claude (not the active one)');
   if (!inserted) log('   terminal text:', JSON.stringify(flat1.slice(-400)));
 
@@ -176,9 +181,9 @@ try {
     await sleep(1500);
     const p2 = await annotatorPage(f2);
     check(p2.page === 1 && p2.single, `viewer at the top → page 1 only, no thumbnails (${JSON.stringify(p2)})`);
-    await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+    await f2.evaluate(() => window.__visualCue.selectTool('rect'));
     await dragDoc(page, f2, 104, 66, 508, 336);
-    await f2.evaluate(() => window.__visualLink.selectTool('highlighter'));
+    await f2.evaluate(() => window.__visualCue.selectTool('highlighter'));
     await dragDoc(page, f2, 116, 535, 272, 535);
     await shot(page, 'lw_pdf_annotated');
     const before = new Set(exportsIn(outDir));
@@ -193,13 +198,13 @@ try {
     check(exportsIn(outDir).some((f) => /^test_\d{8}-\d{6}_p1\.png$/.test(f)), 'per-page PNG written');
     await sleep(1500);
     const flat2 = (await terminalText(page)).replace(/\s+/g, ' ');
-    check(/@\.visual-link\/test_\d{8}-\d{6}_p1\.png @\.visual-link\/test_\d{8}-\d{6}\.md/.test(flat2), 'PDF export reference uses relative @-mentions');
+    check(/@\.visual-cue\/test_\d{8}-\d{6}_p1\.png @\.visual-cue\/test_\d{8}-\d{6}\.md/.test(flat2), 'PDF export reference uses relative @-mentions');
 
     // ---- 2a. the Marks list in the real webview: × deletes with one click, also right after typing a note
     log('\n[2a] Marks list: × and notes with real clicks');
     const cards = () => f2.evaluate(() => [...document.querySelectorAll('.marks li.mark')].map((li) => li.dataset.id));
-    const marks = () => f2.evaluate(() => window.__visualLink.doc.current().annotations.map((a) => ({ id: a.id, note: a.note ?? '' })));
-    await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+    const marks = () => f2.evaluate(() => window.__visualCue.doc.current().annotations.map((a) => ({ id: a.id, note: a.note ?? '' })));
+    await f2.evaluate(() => window.__visualCue.selectTool('rect'));
     await dragDoc(page, f2, 330, 420, 520, 500);
     const ids = (await marks()).map((m) => m.id);
     check(ids.length === 3 && (await cards()).join() === ids.join(), `three marks, three cards (${ids})`);
@@ -220,17 +225,17 @@ try {
     // the text typed last must not be undone along with the mark.
     const typed = () =>
       f2.evaluate((id) => ({
-        model: window.__visualLink.doc.current().annotations.find((a) => a.id === id)?.note,
+        model: window.__visualCue.doc.current().annotations.find((a) => a.id === id)?.note,
         field: document.querySelector(`.marks li.mark[data-id="${id}"] textarea`)?.value,
         request: document.querySelector('textarea.instruction').value,
-        doc: window.__visualLink.doc.instruction,
+        doc: window.__visualCue.doc.instruction,
         focus: document.activeElement?.className || document.activeElement?.tagName,
       }), ids[0]);
     let ty = await typed();
     check(ty.model === 'swap (c) and (d)' && ty.field === ty.model, `card note untouched by Ctrl+Z on the canvas (model "${ty.model}", field "${ty.field}", focus ${ty.focus})`);
     await f2.click('textarea.instruction');
     await page.keyboard.type('Fig. 1 only', { delay: 5 });
-    await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+    await f2.evaluate(() => window.__visualCue.selectTool('rect'));
     await dragDoc(page, f2, 330, 560, 520, 640);
     const n2a = (await marks()).length;
     await page.keyboard.press('Control+z');
@@ -238,7 +243,7 @@ try {
     ty = await typed();
     check((await marks()).length === n2a - 1, `Ctrl+Z on the canvas removes the new box (${n2a} → ${(await marks()).length})`);
     check(ty.request === 'Fig. 1 only' && ty.doc === 'Fig. 1 only', `Request text untouched by that Ctrl+Z (field "${ty.request}", doc "${ty.doc}", focus ${ty.focus})`);
-    const hu = await f2.evaluate(() => window.__visualLink.hostUndo);
+    const hu = await f2.evaluate(() => window.__visualCue.hostUndo);
     log(`   VS Code's Undo in the webview: ${JSON.stringify(hu)}`);
     check(hu.run === 0 && hu.echoes === 2, `VS Code's Undo after each Ctrl+Z was recognized as an echo (${hu.echoes} echoes, slowest ${hu.slowestEchoMs} ms)`);
     // Ctrl+Z while typing still undoes text (VS Code's undo reaches the focused field).
@@ -252,17 +257,17 @@ try {
     check(ty.request !== 'Fig. 1 only please' && (await marks()).length === nBefore, `Ctrl+Z in the Request box undoes typing, not marks ("${ty.request}", marks ${nBefore} → ${(await marks()).length})`);
     // Ctrl+Z while a move waits for its target drops just the move (VS Code's echo included).
     await f2.click('.viewport', { position: { x: 5, y: 5 } });
-    await f2.evaluate(() => window.__visualLink.selectTool('move'));
+    await f2.evaluate(() => window.__visualCue.selectTool('move'));
     const nMove = (await marks()).length;
     await dragDoc(page, f2, 330, 300, 520, 380);
     const tgt = await docToPage(f2, 450, 700);
     await page.mouse.move(tgt.x, tgt.y, { steps: 5 });
-    const echoes0 = (await f2.evaluate(() => window.__visualLink.hostUndo)).echoes;
+    const echoes0 = (await f2.evaluate(() => window.__visualCue.hostUndo)).echoes;
     await page.keyboard.press('Control+z');
     await sleep(400);
-    const mv = await f2.evaluate(() => ({ moving: !!window.__visualLink.editor.pendingMove, hu: window.__visualLink.hostUndo }));
+    const mv = await f2.evaluate(() => ({ moving: !!window.__visualCue.editor.pendingMove, hu: window.__visualCue.hostUndo }));
     check(!mv.moving && (await marks()).length === nMove && mv.hu.run === 0 && mv.hu.echoes === echoes0 + 1, `Ctrl+Z during a move drops just the move (marks ${nMove} → ${(await marks()).length}, VS Code's Undo ${JSON.stringify(mv.hu)})`);
-    await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+    await f2.evaluate(() => window.__visualCue.selectTool('rect'));
     await shot(page, 'lw_marks_list');
 
     // ---- 2b. scrolled in LaTeX Workshop's viewer → the annotator opens that page only
@@ -307,12 +312,12 @@ try {
     await page.keyboard.type('33', { delay: 10 });
     await page.keyboard.press('Enter');
     await sleep(500);
-    await runCommand(page, 'Visual Link: Annotate Compiled PDF Page at Cursor');
+    await runCommand(page, 'Visual Cue: Annotate Compiled PDF Page at Cursor');
     await sleep(1500);
     const pageNo = await waitFor(
       async () => {
         for (const f of page.frames()) {
-          const n = await f.evaluate(() => (window.__visualLink?.pdf ? window.__visualLink.page : 0)).catch(() => 0);
+          const n = await f.evaluate(() => (window.__visualCue?.pdf ? window.__visualCue.page : 0)).catch(() => 0);
           if (n === 2) return n;
         }
         return undefined;
@@ -343,7 +348,7 @@ try {
       // So that page 2 below comes from the viewer. Not awaited: the annotator is hidden
       // now, and pdf.js rendering waits for animation frames, which hidden webviews don't get.
       await f2b.evaluate(() => {
-        void window.__visualLink.gotoPage(1);
+        void window.__visualCue.gotoPage(1);
       });
       await sleep(500);
       if (lwPanel) log('   viewer:', JSON.stringify(await lwScrollTo(lwPanel, 2)));
@@ -363,7 +368,7 @@ try {
   }
 
   // ---- 5. Claude Code outside VS Code (MobaXterm, tmux…): no claude terminal in VS Code
-  log('\n[5] Claude Code in an external terminal: clipboard + latest.md + /vl skill');
+  log('\n[5] Claude Code in an external terminal: clipboard + latest.md + /cue skill');
   await runCommand(page, 'Terminal: Focus Terminal');
   await page.keyboard.press('Enter'); // ends the fake claude prompt
   await sleep(1500);
@@ -374,7 +379,7 @@ try {
   await clickAnnotateButton(page);
   await sleep(1500);
   const f5 = f1; // the image annotator panel is revealed again
-  await f5.evaluate(() => window.__visualLink.selectTool('arrow'));
+  await f5.evaluate(() => window.__visualCue.selectTool('arrow'));
   await dragDoc(page, f5, 400, 1000, 700, 700);
   const before5 = new Set(exportsIn(outDir));
   await f5.click('header.toolbar button.export');
@@ -391,21 +396,22 @@ try {
     'clipboard holds absolute paths of the PNG and notes',
   );
   const latest = fs.existsSync(LATEST) ? fs.readFileSync(LATEST, 'utf8') : '';
-  check(latest.includes('# Latest Visual Link export') && latest.toLowerCase().includes(path.join(realOut, `${base5}.md`)), 'latest.md written with the absolute notes path');
+  check(latest.includes('# Latest Visual Cue export') && latest.toLowerCase().includes(path.join(realOut, `${base5}.md`)), 'latest.md written with the absolute notes path');
   check(/\*\*Arrow\*\*/.test(latest), 'latest.md embeds the notes');
   await shot(page, 'external_terminal_export');
-  await clickNotificationButton(page, 'Add /vl Skill');
+  await clickNotificationButton(page, 'Add /cue Skill');
   await sleep(800);
   await shot(page, 'vl_skill_dialog');
   await clickDialogButton(page, 'Add');
-  const skillPath = path.join(CLAUDE_DIR, 'skills', 'vl', 'SKILL.md');
+  const skillPath = path.join(CLAUDE_DIR, 'skills', 'cue', 'SKILL.md');
   const skill = await waitFor(() => fs.existsSync(skillPath) && fs.readFileSync(skillPath, 'utf8'), 'SKILL.md', 15000).catch(() => '');
-  check(/^name: vl$/m.test(skill) && skill.includes(LATEST.replace(/\\/g, '/')) && skill.includes('$ARGUMENTS'), '/vl skill written to the Claude config folder, pointing at latest.md');
+  check(/^name: cue$/m.test(skill) && skill.includes(LATEST.replace(/\\/g, '/')) && skill.includes('$ARGUMENTS'), '/cue skill written to the Claude config folder, pointing at latest.md');
+  check(!fs.existsSync(OLD_SKILL) && !fs.existsSync(path.dirname(OLD_SKILL)), 'the old /vl skill from Visual Link removed');
   await sleep(1000);
   const tab5 = await page.locator('.editor-group-container.active .tab.active').first().getAttribute('aria-label').catch(() => '');
   check(/SKILL\.md/.test(tab5 ?? ''), `SKILL.md opened for review (${tab5})`);
   await shot(page, 'vl_skill_written');
-  // with the skill installed, the export message mentions /vl
+  // with the skill installed, the export message mentions /cue
   await quickOpen(page, 'mock_fig.png');
   await sleep(800);
   await clickAnnotateButton(page);
@@ -415,19 +421,19 @@ try {
   const toast6 = await waitFor(
     async () => {
       const t = (await f6.locator('.toast').allTextContents()).join(' ');
-      return /type \/vl/.test(t) && t;
+      return /type \/cue/.test(t) && t;
     },
-    'export message mentioning /vl',
+    'export message mentioning /cue',
     20000,
   ).catch(() => '');
-  check(!!toast6, `export message mentions /vl (${String(toast6).trim()})`);
+  check(!!toast6, `export message mentions /cue (${String(toast6).trim()})`);
 } catch (e) {
   fail();
   log('ERROR', e.stack ?? e);
   const pages = browser ? browser.contexts().flatMap((c) => c.pages()) : [];
   if (pages[0]) await shot(pages[0], 'error');
 } finally {
-  log('\n--- Visual Link log (tail)\n' + extensionLog(UD).trim().split('\n').slice(-12).join('\n'));
+  log('\n--- Visual Cue log (tail)\n' + extensionLog(UD).trim().split('\n').slice(-12).join('\n'));
   await browser?.close().catch(() => {});
   proc.kill();
   restoreClipboard(savedClipboard);

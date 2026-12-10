@@ -5,7 +5,7 @@ declare function acquireVsCodeApi(): VsCodeApi;
 
 const vscode = acquireVsCodeApi();
 const app = new App(vscode);
-(window as unknown as { __visualLink: App }).__visualLink = app;
+(window as unknown as { __visualCue: App }).__visualCue = app;
 
 window.addEventListener('message', (e: MessageEvent<HostToWebview>) => {
   void app.onMessage(e.data);

@@ -53,7 +53,7 @@ export async function resolveTarget(arg: unknown, log: (s: string) => void): Pro
   const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
   const input = tab?.input;
   // Already in an annotator: nothing to resolve.
-  if (input instanceof vscode.TabInputWebview && input.viewType.includes('visualLink.annotator')) return undefined;
+  if (input instanceof vscode.TabInputWebview && input.viewType.includes('visualCue.annotator')) return undefined;
   if (input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText || input instanceof vscode.TabInputNotebook) {
     const t = targetFromUri(input.uri);
     if (t) return withViewerPage(t, log);
@@ -76,7 +76,7 @@ async function pickSomething(): Promise<Target | undefined> {
     { id: 'paste', label: '$(clippy) Annotate a screenshot from the clipboard', description: 'paste with Ctrl+V in the annotator' },
     { id: 'file', label: '$(file-media) Choose an image or PDF…' },
   ];
-  const pick = await vscode.window.showQuickPick(items, { title: 'Visual Link: what do you want to annotate?' });
+  const pick = await vscode.window.showQuickPick(items, { title: 'Visual Cue: what do you want to annotate?' });
   if (!pick) return undefined;
   if (pick.id === 'blank') return { kind: 'blank' };
   if (pick.id === 'paste') return { kind: 'blank', expectPaste: true };
@@ -88,7 +88,7 @@ export async function chooseFile(): Promise<Target | undefined> {
     canSelectMany: false,
     defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
     filters: { 'Images and PDFs': ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'pdf'] },
-    title: 'Annotate with Visual Link',
+    title: 'Annotate with Visual Cue',
   });
   return uris?.[0] ? targetFromUri(uris[0]) : undefined;
 }
@@ -132,7 +132,7 @@ async function findPdfForViewerTab(label: string, log: (s: string) => void): Pro
     const timer = setTimeout(() => cts.cancel(), 8000);
     try {
       const found = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Window, title: `Visual Link: looking for ${name}` },
+        { location: vscode.ProgressLocation.Window, title: `Visual Cue: looking for ${name}` },
         () => vscode.workspace.findFiles(`**/${name.replace(/[[\]{}*?]/g, '?')}`, '**/{node_modules,.git}/**', 20, cts.token),
       );
       for (const u of found) candidates.set(u.toString(), u);
@@ -212,6 +212,6 @@ export async function pdfAtCursor(ed: vscode.TextEditor, log: (s: string) => voi
   }
   const sibling = tex.replace(/\.tex$/i, '.pdf');
   if (fs.existsSync(sibling)) return withViewerPage({ kind: 'pdf', uri: vscode.Uri.file(sibling) }, log);
-  vscode.window.showWarningMessage('Visual Link: no compiled PDF (with SyncTeX) found for this .tex file.');
+  vscode.window.showWarningMessage('Visual Cue: no compiled PDF (with SyncTeX) found for this .tex file.');
   return undefined;
 }

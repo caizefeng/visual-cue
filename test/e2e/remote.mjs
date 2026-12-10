@@ -2,7 +2,7 @@
 // extensions folders, Remote-SSH copied from the developer's install) connects
 // to an SSH host, with the VS Code server installed into a scratch folder on
 // that host (remote.SSH.serverInstallPath), so the developer's own
-// ~/.vscode-server is never touched. Visual Link is installed locally and then
+// ~/.vscode-server is never touched. Visual Cue is installed locally and then
 // with the Extensions view's "Install in SSH: <host>" button (no `code` CLI),
 // and the image / PDF / SyncTeX flows run with the extension host on the
 // remote machine and Claude Code assumed to run outside VS Code (MobaXterm):
@@ -29,6 +29,7 @@ import {
   codeCli,
   connect,
   copyLocalExtension,
+  currentVsix,
   dragDoc,
   fail,
   failureCount,
@@ -58,12 +59,12 @@ if (!HOST || !RDIR || !RDIR.startsWith('/')) {
 const keep = process.argv.includes('--keep');
 const RWS = `${RDIR}/ws`;
 const RSERVER = `${RDIR}/server`;
-const WORK = process.env.E2E_DIR ?? path.join(os.tmpdir(), 'visual-link-e2e-remote');
+const WORK = process.env.E2E_DIR ?? path.join(os.tmpdir(), 'visual-cue-e2e-remote');
 const UD = path.join(WORK, 'user-data');
 const EXT = path.join(WORK, 'extensions');
 const PORT = 9334;
 const FIXTURE_PREFIX = '/work/paper/./';
-const LATEST = `${RDIR}/home/.visual-link/latest.md`; // instead of ~/.visual-link/latest.md
+const LATEST = `${RDIR}/home/.visual-cue/latest.md`; // instead of ~/.visual-cue/latest.md
 const PAPER = process.env.VL_REMOTE_PAPER; // optional: a real multi-page PDF on the host (copied, read only)
 const LW_ID = 'james-yu.latex-workshop';
 
@@ -86,8 +87,8 @@ function setup() {
   for (const id of ['ms-vscode-remote.remote-ssh', 'ms-vscode-remote.remote-ssh-edit', 'ms-vscode.remote-explorer']) {
     if (!copyLocalExtension(EXT, id)) throw new Error(`${id} is not installed locally`);
   }
-  // Visual Link installed locally only, like "Install from VSIX…" in a local window.
-  const localVsix = fs.readdirSync(path.join(ROOT, 'dist-vsix')).filter((f) => f.endsWith('.vsix')).sort().pop();
+  // Visual Cue installed locally only, like "Install from VSIX…" in a local window.
+  const localVsix = currentVsix(ROOT);
   if (!localVsix) throw new Error('package first: npm run package');
   codeCli(['--user-data-dir', UD, '--extensions-dir', EXT, '--install-extension', path.join(ROOT, 'dist-vsix', localVsix), '--force'], { stdio: 'pipe' });
   fs.writeFileSync(
@@ -112,8 +113,8 @@ function setup() {
         'latex-workshop.view.pdf.viewer': 'tab',
         'latex-workshop.latex.autoBuild.run': 'never',
         'latex-workshop.message.update.show': false,
-        'visualLink.retentionDays': 0,
-        'visualLink.latestFile': LATEST,
+        'visualCue.retentionDays': 0,
+        'visualCue.latestFile': LATEST,
         'window.dialogStyle': 'custom',
       },
       null,
@@ -134,9 +135,9 @@ function setup() {
   scp(tmp, `${RWS}/test.synctex.gz`);
   ssh(`printf '# test project\\n' > ${q(RWS + '/CLAUDE.md')}`);
   if (PAPER) ssh(`cp ${q(PAPER)} ${q(RWS + '/paper.pdf')}`);
-  const vsix = fs.readdirSync(path.join(ROOT, 'dist-vsix')).filter((f) => f.endsWith('.vsix')).sort().pop();
+  const vsix = currentVsix(ROOT);
   if (!vsix) throw new Error('package first: npm run package');
-  scp(path.join(ROOT, 'dist-vsix', vsix), `${RDIR}/visual-link.vsix`);
+  scp(path.join(ROOT, 'dist-vsix', vsix), `${RDIR}/visual-cue.vsix`);
 }
 
 /** Install the VSIX into the isolated server (layout differs between server versions). */
@@ -146,12 +147,12 @@ function installRemoteExtension() {
       `set -e; base=${q(RSERVER + '/.vscode-server')}`,
       `bin=$(ls -d "$base"/cli/servers/Stable-*/server/bin/code-server "$base"/bin/*/bin/code-server 2>/dev/null | head -1)`,
       `test -n "$bin" || { echo "no server found under $base"; exit 1; }`,
-      `"$bin" --extensions-dir "$base/extensions" --install-extension ${q(RDIR + '/visual-link.vsix')} --force 2>&1 | tail -2`,
+      `"$bin" --extensions-dir "$base/extensions" --install-extension ${q(RDIR + '/visual-cue.vsix')} --force 2>&1 | tail -2`,
       `ls "$base/extensions"`,
     ].join('; '),
   );
   log('   remote install:', out.trim().split('\n').join(' | '));
-  return /visual-link\.visual-link-/.test(out);
+  return /visual-cue\.visual-cue-/.test(out);
 }
 
 /** Install a marketplace extension into the isolated server (the server downloads it). */
@@ -196,7 +197,7 @@ function stopRemoteServer() {
 
 function remoteLog() {
   try {
-    return ssh(`find ${q(RSERVER)} -name '*Visual Link.log' -exec tail -n 15 {} + 2>/dev/null`);
+    return ssh(`find ${q(RSERVER)} -name '*Visual Cue.log' -exec tail -n 15 {} + 2>/dev/null`);
   } catch {
     return '';
   }
@@ -231,10 +232,10 @@ try {
   await shot(page, 'connected');
 
   // ---- 0b. install the way a user would: installed locally, then "Install in SSH: <host>"
-  log(`[0b] Extensions view → Visual Link (installed locally) → "Install in SSH: ${HOST}"`);
+  log(`[0b] Extensions view → Visual Cue (installed locally) → "Install in SSH: ${HOST}"`);
   await runCommand(page, 'Extensions: Show Installed Extensions');
   await sleep(2500);
-  const row = page.locator('.extensions-viewlet .monaco-list-row', { hasText: 'Visual Link' }).first();
+  const row = page.locator('.extensions-viewlet .monaco-list-row', { hasText: 'Visual Cue' }).first();
   const installBtn = row.locator('.action-label', { hasText: /Install in SSH/ }).first();
   const viaButton = await installBtn
     .waitFor({ state: 'visible', timeout: 30000 })
@@ -244,7 +245,7 @@ try {
   if (viaButton) {
     await installBtn.click();
     const remoteHas = await waitFor(
-      () => /visual-link\.visual-link-/.test(ssh(`ls ${q(RSERVER + '/.vscode-server/extensions')} 2>/dev/null || true`)),
+      () => /visual-cue\.visual-cue-/.test(ssh(`ls ${q(RSERVER + '/.vscode-server/extensions')} 2>/dev/null || true`)),
       'extension on the remote server',
       120000,
       3000,
@@ -277,7 +278,7 @@ try {
   await clickAnnotateButton(page);
   const f1 = await annotatorFrame(page);
   check(true, 'annotator opened (extension host on the remote machine)');
-  await f1.evaluate(() => window.__visualLink.selectTool('rect'));
+  await f1.evaluate(() => window.__visualCue.selectTool('rect'));
   await dragDoc(page, f1, 1120, 40, 2160, 690);
   await f1.locator('.viewport').focus();
   await page.keyboard.press('Enter');
@@ -289,7 +290,7 @@ try {
   await f1.click('header.toolbar button.export');
   const listing = await waitFor(
     () => {
-      const l = ssh(`ls -A ${q(RWS + '/.visual-link')} 2>/dev/null || true`);
+      const l = ssh(`ls -A ${q(RWS + '/.visual-cue')} 2>/dev/null || true`);
       return /\.md\b/.test(l) && l;
     },
     'remote export files',
@@ -298,9 +299,9 @@ try {
   );
   log('   remote files:', listing.trim().split('\n').join(', '));
   check(/mock_fig_\d{8}-\d{6}\.png/.test(listing) && /\.gitignore/.test(listing), 'PNG, notes and .gitignore written on the remote host');
-  const md1 = ssh(`cat ${q(RWS + '/.visual-link')}/mock_fig_*.md`);
+  const md1 = ssh(`cat ${q(RWS + '/.visual-cue')}/mock_fig_*.md`);
   check(/1\. \*\*Box\*\*.*“Make panel \(b\) larger”/.test(md1), 'remote notes contain the numbered box');
-  const png1 = ssh(`file ${q(RWS + '/.visual-link')}/mock_fig_*.png`);
+  const png1 = ssh(`file ${q(RWS + '/.visual-cue')}/mock_fig_*.png`);
   check(/PNG image data/.test(png1), `remote PNG is a valid image (${png1.trim().split(':').pop()?.trim()})`);
   await sleep(2000);
   await shot(page, 'image_exported');
@@ -309,12 +310,12 @@ try {
   check(!flat1.includes(base1), 'nothing pasted into the VS Code terminal (it does not run claude)');
   const clip1 = readClipboard();
   log('   clipboard:', clip1);
-  const want1 = `@${RWS}/.visual-link/${base1}.png @${RWS}/.visual-link/${base1}.md`;
+  const want1 = `@${RWS}/.visual-cue/${base1}.png @${RWS}/.visual-cue/${base1}.md`;
   check(clip1.trim() === want1, 'local clipboard holds absolute @-paths on the remote host (paste into MobaXterm)');
   const latest1 = ssh(`cat ${q(LATEST)} 2>/dev/null || true`);
-  check(latest1.includes(`- Notes file: \`${RWS}/.visual-link/${base1}.md\``) && /\*\*Box\*\*/.test(latest1), 'latest.md written on the remote host (read by /vl)');
+  check(latest1.includes(`- Notes file: \`${RWS}/.visual-cue/${base1}.md\``) && /\*\*Box\*\*/.test(latest1), 'latest.md written on the remote host (read by /cue)');
   // A MobaXterm session is another ssh login, often on another login node.
-  const other = ssh(`test -r ${q(`${RWS}/.visual-link/${base1}.png`)} && test -r ${q(`${RWS}/.visual-link/${base1}.md`)} && hostname`).trim();
+  const other = ssh(`test -r ${q(`${RWS}/.visual-cue/${base1}.png`)} && test -r ${q(`${RWS}/.visual-cue/${base1}.md`)} && hostname`).trim();
   check(other.length > 0, `exported files readable from a separate ssh session (node ${other.split('\n').pop()})`);
 
   // ---- 2. PDF in LaTeX Workshop's editor (not scrolled yet: page 1) → SyncTeX on the remote
@@ -331,15 +332,15 @@ try {
     const p2 = await annotatorPage(f2);
     check(!!lwEditor && p2.page === 1 && p2.single, `LaTeX Workshop viewer at the top → page 1 only (${JSON.stringify(p2)})`);
   }
-  await f2.evaluate(() => window.__visualLink.selectTool('rect'));
+  await f2.evaluate(() => window.__visualCue.selectTool('rect'));
   await dragDoc(page, f2, 104, 66, 508, 336);
-  await f2.evaluate(() => window.__visualLink.selectTool('highlighter'));
+  await f2.evaluate(() => window.__visualCue.selectTool('highlighter'));
   await dragDoc(page, f2, 116, 535, 272, 535);
   await shot(page, 'pdf_annotated');
   await f2.click('header.toolbar button.export');
   const md2 = await waitFor(
     () => {
-      const t = ssh(`cat ${q(RWS + '/.visual-link')}/test_*.md 2>/dev/null || true`);
+      const t = ssh(`cat ${q(RWS + '/.visual-cue')}/test_*.md 2>/dev/null || true`);
       return t.includes('LaTeX source') && t;
     },
     'remote PDF notes',
@@ -407,11 +408,11 @@ try {
   await page.keyboard.type('33', { delay: 10 });
   await page.keyboard.press('Enter');
   await sleep(500);
-  await runCommand(page, 'Visual Link: Annotate Compiled PDF Page at Cursor');
+  await runCommand(page, 'Visual Cue: Annotate Compiled PDF Page at Cursor');
   const pageNo = await waitFor(
     async () => {
       for (const f of page.frames()) {
-        const n = await f.evaluate(() => (window.__visualLink?.pdf ? window.__visualLink.page : 0)).catch(() => 0);
+        const n = await f.evaluate(() => (window.__visualCue?.pdf ? window.__visualCue.page : 0)).catch(() => 0);
         if (n === 2) return n;
       }
       return undefined;
@@ -422,14 +423,14 @@ try {
   check(pageNo === 2, '.tex line 33 → PDF page 2');
   await shot(page, 'tex_cursor');
 
-  // ---- 4. /vl setup dialog on the remote: the skill goes to the remote home.
+  // ---- 4. /cue setup dialog on the remote: the skill goes to the remote home.
   // Dismissed with Escape, never "Add": that would write the developer's real ~/.claude there.
-  log('\n[4] "Add /vl Skill" dialog on the remote (dismissed)');
-  const remoteSkill = ssh('echo "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/vl/SKILL.md"').trim().split('\n').pop();
+  log('\n[4] "Add /cue Skill" dialog on the remote (dismissed)');
+  const remoteSkill = ssh('echo "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/cue/SKILL.md"').trim().split('\n').pop();
   const skillOnHost = () => ssh(`test -e ${q(remoteSkill)} && echo yes || echo no`).trim().split('\n').pop();
   const skillBefore = skillOnHost();
   await quickOpen(page, 'test.tex'); // focus out of the annotator webview
-  await runCommand(page, 'Visual Link: Add /vl Skill to Claude Code');
+  await runCommand(page, 'Visual Cue: Add /cue Skill to Claude Code');
   const dialog = page.locator('.monaco-dialog-box').first();
   const dialogText = await dialog
     .waitFor({ state: 'visible', timeout: 15000 })
@@ -450,7 +451,7 @@ try {
   const pages = browser ? browser.contexts().flatMap((c) => c.pages()) : [];
   if (pages[0]) await shot(pages[0], 'error');
 } finally {
-  log('\n--- remote Visual Link log (tail)\n' + remoteLog().trim());
+  log('\n--- remote Visual Cue log (tail)\n' + remoteLog().trim());
   await browser?.close().catch(() => {});
   proc.kill();
   restoreClipboard(savedClipboard);

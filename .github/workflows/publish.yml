@@ -1,5 +1,5 @@
 # Publishing a GitHub release vX.Y.Z builds the extension from that tag, attaches
-# visual-link-X.Y.Z.vsix to the release and publishes it to the VS Code Marketplace.
+# visual-cue-X.Y.Z.vsix to the release and publishes it to the VS Code Marketplace.
 # Marketplace sign-in is Trusted Publishing (OIDC): publisher caizefeng18 has a policy
 # for this repository and this file name, so renaming the file breaks publishing.
 # Running it by hand (Actions → Publish → Run workflow) only builds and tests.
@@ -41,8 +41,8 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "dist-vsix/visual-link-${TAG#v}.vsix" --clobber
+        run: gh release upload "$TAG" "dist-vsix/visual-cue-${TAG#v}.vsix" --clobber
       - name: Publish to the VS Code Marketplace
         # A GitHub pre-release only gets the VSIX attached.
         if: github.event_name == 'release' && !github.event.release.prerelease
-        run: npx vsce publish --oidc --skip-duplicate --packagePath "dist-vsix/visual-link-${TAG#v}.vsix"
+        run: npx vsce publish --oidc --skip-duplicate --packagePath "dist-vsix/visual-cue-${TAG#v}.vsix"

@@ -10,6 +10,7 @@ media/pdfjs/
 test-results/
 *.vsix
 .visual-link/
+.visual-cue/
 media/webview.css
 media/webview.css.map
 MEMORY.md

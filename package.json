@@ -1,8 +1,8 @@
 {
-  "name": "visual-link",
-  "displayName": "Visual Link: Sketch & Annotate for Claude Code",
-  "description": "Draw arrows, boxes, freehand marks and comment boxes on images, PDFs (including the LaTeX Workshop viewer) or a blank canvas, then hand the annotated PNG plus structured notes to Claude Code by path. Works over Remote-SSH.",
-  "version": "0.1.3",
+  "name": "visual-cue",
+  "displayName": "Visual Cue: Sketch & Annotate for Claude Code",
+  "description": "Draw arrows, boxes, pen strokes and comment boxes on images, PDF pages (including the LaTeX Workshop viewer) or a blank canvas, then hand the annotated PNG plus structured notes to Claude Code by path. Works over Remote-SSH.",
+  "version": "0.2.0",
   "publisher": "caizefeng18",
   "license": "MIT",
   "repository": {
@@ -51,96 +51,96 @@
   "contributes": {
     "commands": [
       {
-        "command": "visualLink.annotate",
-        "title": "Annotate with Visual Link",
-        "category": "Visual Link",
+        "command": "visualCue.annotate",
+        "title": "Annotate with Visual Cue",
+        "category": "Visual Cue",
         "icon": {
           "light": "media/toolbar-light.svg",
           "dark": "media/toolbar-dark.svg"
         }
       },
       {
-        "command": "visualLink.newSketch",
+        "command": "visualCue.newSketch",
         "title": "New Sketch (Blank Canvas)",
-        "category": "Visual Link",
+        "category": "Visual Cue",
         "icon": "$(new-file)"
       },
       {
-        "command": "visualLink.annotateClipboard",
+        "command": "visualCue.annotateClipboard",
         "title": "Annotate Image from Clipboard (Screenshot)",
-        "category": "Visual Link"
+        "category": "Visual Cue"
       },
       {
-        "command": "visualLink.annotatePdfAtCursor",
+        "command": "visualCue.annotatePdfAtCursor",
         "title": "Annotate Compiled PDF Page at Cursor (SyncTeX)",
-        "category": "Visual Link"
+        "category": "Visual Cue"
       },
       {
-        "command": "visualLink.openFile",
+        "command": "visualCue.openFile",
         "title": "Annotate Image or PDF File…",
-        "category": "Visual Link"
+        "category": "Visual Cue"
       },
       {
-        "command": "visualLink.revealOutputFolder",
+        "command": "visualCue.revealOutputFolder",
         "title": "Reveal Output Folder",
-        "category": "Visual Link"
+        "category": "Visual Cue"
       },
       {
-        "command": "visualLink.insertLastExport",
+        "command": "visualCue.insertLastExport",
         "title": "Insert Last Export into Terminal",
-        "category": "Visual Link"
+        "category": "Visual Cue"
       },
       {
-        "command": "visualLink.installClaudeSkill",
-        "title": "Add /vl Skill to Claude Code",
-        "category": "Visual Link"
+        "command": "visualCue.installClaudeSkill",
+        "title": "Add /cue Skill to Claude Code",
+        "category": "Visual Cue"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "visualLink.annotate",
+          "command": "visualCue.annotate",
           "group": "navigation@-90",
           "when": "activeCustomEditorId == 'imagePreview.previewEditor' || activeCustomEditorId == 'latex-workshop-pdf-hook' || activeCustomEditorId == 'pdf.preview' || activeWebviewPanelId == 'latex-workshop-pdf' || resourceExtname =~ /^\\.(png|jpe?g|gif|webp|bmp|svg|avif|ico|pdf)$/i"
         }
       ],
       "explorer/context": [
         {
-          "command": "visualLink.annotate",
+          "command": "visualCue.annotate",
           "group": "navigation@90",
           "when": "resourceExtname =~ /^\\.(png|jpe?g|gif|webp|bmp|svg|avif|ico|pdf)$/i"
         }
       ],
       "editor/context": [
         {
-          "command": "visualLink.annotatePdfAtCursor",
+          "command": "visualCue.annotatePdfAtCursor",
           "group": "navigation@90",
           "when": "editorLangId == latex || editorLangId == tex"
         }
       ],
       "commandPalette": [
         {
-          "command": "visualLink.annotatePdfAtCursor",
+          "command": "visualCue.annotatePdfAtCursor",
           "when": "editorLangId == latex || editorLangId == tex"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "visualLink.annotate",
+        "command": "visualCue.annotate",
         "key": "ctrl+alt+a",
         "mac": "cmd+alt+a"
       }
     ],
     "configuration": {
-      "title": "Visual Link",
+      "title": "Visual Cue",
       "properties": {
-        "visualLink.outputDirectory": {
+        "visualCue.outputDirectory": {
           "type": "string",
-          "default": ".visual-link",
+          "default": ".visual-cue",
           "markdownDescription": "Where annotated images and notes are written. A relative path is resolved against the project root: the working directory of the Claude Code terminal when VS Code knows it, otherwise the nearest folder above the source file that contains `.git`, `CLAUDE.md` or `.claude`, otherwise the workspace folder. An absolute path (or one starting with `~`) is used as is. On Remote-SSH this is a path on the remote machine. A `.gitignore` containing `*` is created inside the folder so exports never show up in git."
         },
-        "visualLink.insertIntoTerminal": {
+        "visualCue.insertIntoTerminal": {
           "type": "string",
           "enum": [
             "claude",
@@ -155,22 +155,22 @@
           "default": "claude",
           "markdownDescription": "After exporting, paste the export reference (without pressing Enter) into a VS Code terminal. It is always copied to the clipboard as well. Paths are relative to that terminal's folder, or absolute when Claude Code is not running in a VS Code terminal."
         },
-        "visualLink.terminalNamePattern": {
+        "visualCue.terminalNamePattern": {
           "type": "string",
           "default": "claude",
           "markdownDescription": "Case-insensitive regular expression that identifies the Claude Code terminal: matched against the command running in each VS Code terminal (needs shell integration), then against terminal names."
         },
-        "visualLink.insertTemplate": {
+        "visualCue.insertTemplate": {
           "type": "string",
           "default": "${pngs} ${md} ",
           "markdownDescription": "Text inserted into the terminal and copied to the clipboard after an export. Variables: `${pngs}` (all exported images, space separated), `${png}` (first image), `${md}` (notes file), `${source}` (annotated file), `${pages}` (annotated PDF pages)."
         },
-        "visualLink.latestFile": {
+        "visualCue.latestFile": {
           "type": "string",
-          "default": "~/.visual-link/latest.md",
-          "markdownDescription": "After each export, write a copy of the notes (with absolute paths) here, on the machine where the files are (the remote host in a Remote-SSH window). The `/vl` Claude Code skill (command **Visual Link: Add /vl Skill to Claude Code**) reads it, so `/vl` works in any terminal. Empty: off."
+          "default": "~/.visual-cue/latest.md",
+          "markdownDescription": "After each export, write a copy of the notes (with absolute paths) here, on the machine where the files are (the remote host in a Remote-SSH window). The `/cue` Claude Code skill (command **Visual Cue: Add /cue Skill to Claude Code**) reads it, so `/cue` works in any terminal. Empty: off."
         },
-        "visualLink.pathStyle": {
+        "visualCue.pathStyle": {
           "type": "string",
           "enum": [
             "auto",
@@ -185,29 +185,29 @@
           ],
           "markdownDescription": "How file paths are written in the inserted reference."
         },
-        "visualLink.useAtMentions": {
+        "visualCue.useAtMentions": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Write relative paths as Claude Code `@` mentions (e.g. `@.visual-link/fig_….png`), so the image and notes are attached to your next message directly."
+          "markdownDescription": "Write relative paths as Claude Code `@` mentions (e.g. `@.visual-cue/fig_….png`), so the image and notes are attached to your next message directly."
         },
-        "visualLink.maxExportSize": {
+        "visualCue.maxExportSize": {
           "type": "number",
           "default": 2000,
           "minimum": 400,
           "maximum": 8000,
           "markdownDescription": "Longest edge, in pixels, of exported images (Claude downsizes larger images anyway). PDF pages are rendered sharp at this size."
         },
-        "visualLink.legend": {
+        "visualCue.legend": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "Add a numbered legend with your notes to the exported image (the notes are always written to the `.md` file too)."
         },
-        "visualLink.includeCleanCopy": {
+        "visualCue.includeCleanCopy": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "Also export an un-annotated copy of each image region (`*_clean.png`) so Claude can see what is underneath your marks."
         },
-        "visualLink.detailCrops": {
+        "visualCue.detailCrops": {
           "type": "string",
           "enum": [
             "auto",
@@ -222,23 +222,23 @@
           ],
           "markdownDescription": "Full-resolution detail crops around marks, referenced from the notes file so Claude can inspect fine alignment."
         },
-        "visualLink.retentionDays": {
+        "visualCue.retentionDays": {
           "type": "number",
           "default": 30,
           "minimum": 0,
-          "markdownDescription": "Delete Visual Link exports older than this many days from the output folders it has written to. `0` keeps them forever."
+          "markdownDescription": "Delete Visual Cue exports older than this many days from the output folders it has written to. `0` keeps them forever."
         },
-        "visualLink.synctex": {
+        "visualCue.synctex": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "When annotating a LaTeX-compiled PDF that has a `.synctex.gz` file, look up the source `.tex` file and line under each annotation and add it to the notes."
         },
-        "visualLink.openBeside": {
+        "visualCue.openBeside": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "Open the annotator beside the current editor instead of as a new tab in the same group."
         },
-        "visualLink.blankCanvasSize": {
+        "visualCue.blankCanvasSize": {
           "type": "string",
           "default": "1600x1000",
           "pattern": "^\\d{2,5}x\\d{2,5}$",

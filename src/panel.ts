@@ -9,6 +9,7 @@ import { documentInputs, graphicsNear, isContentLine, loadSourceLines, loadSynct
 import type { Target } from './target';
 import { findClaudeTerminal, insertIntoTerminal, pickTerminal, terminalCwd, terminalMode } from './terminal';
 import { latestFilePath, skillInstalled, writeLatest } from './claude';
+import { SECTION, settings } from './config';
 import { buildLatest, SKILL_NAME } from './handoff';
 
 const MIME: Record<string, string> = {
@@ -36,7 +37,7 @@ export interface PanelHost {
 }
 
 function sessionKeyFor(target: Target): string {
-  return target.kind === 'blank' ? 'visualLink.session:blank' : `visualLink.session:${target.uri.toString()}`;
+  return target.kind === 'blank' ? 'visualCue.session:blank' : `visualCue.session:${target.uri.toString()}`;
 }
 
 function titleFor(target: Target): string {
@@ -45,7 +46,7 @@ function titleFor(target: Target): string {
 }
 
 export class AnnotatorPanel {
-  static readonly viewType = 'visualLink.annotator';
+  static readonly viewType = 'visualCue.annotator';
   private static readonly panels = new Map<string, AnnotatorPanel>();
   private static blankCounter = 0;
 
@@ -79,7 +80,7 @@ export class AnnotatorPanel {
     key: string,
   ) {
     this.key = key;
-    const cfg = vscode.workspace.getConfiguration('visualLink');
+    const cfg = settings();
     const media = vscode.Uri.joinPath(host.ctx.extensionUri, 'media');
     this.panel = vscode.window.createWebviewPanel(
       AnnotatorPanel.viewType,
@@ -118,7 +119,7 @@ export class AnnotatorPanel {
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="${style}">
-<title>Visual Link</title>
+<title>Visual Cue</title>
 </head>
 <body>
 <script type="module" nonce="${nonce}" src="${script}"></script>
@@ -145,7 +146,7 @@ export class AnnotatorPanel {
           this.host.log(`[webview ${m.level}] ${m.message}`);
           return;
         case 'openSettings':
-          await vscode.commands.executeCommand('workbench.action.openSettings', 'visualLink');
+          await vscode.commands.executeCommand('workbench.action.openSettings', SECTION);
           return;
         case 'page':
           this.panel.title = `✎ ${titleFor(this.target)}${m.single ? ` · p. ${m.page}` : ''}`;
@@ -160,7 +161,7 @@ export class AnnotatorPanel {
   }
 
   private async sendInit(): Promise<void> {
-    const cfg = vscode.workspace.getConfiguration('visualLink');
+    const cfg = settings();
     const w = this.panel.webview;
     const pdfjs = vscode.Uri.joinPath(this.host.ctx.extensionUri, 'media', 'pdfjs');
     const t = this.target;
@@ -246,7 +247,7 @@ export class AnnotatorPanel {
   // ------------------------------------------------------------------ export
 
   private async handleExport(payload: ExportPayload): Promise<void> {
-    const cfg = vscode.workspace.getConfiguration('visualLink');
+    const cfg = settings();
     const t = this.target;
     const pattern = cfg.get<string>('terminalNamePattern', 'claude');
     const mode = terminalMode(cfg.get<unknown>('insertIntoTerminal', 'claude'));
@@ -259,7 +260,7 @@ export class AnnotatorPanel {
       `Export: Claude terminal ${claudeTerm ? `“${claudeTerm.name}”` : '(none in VS Code)'}, paste into ${term ? `“${term.name}”` : '(clipboard only)'}, cwd ${cwd ? cwd.fsPath : '(unknown → absolute paths)'}`,
     );
     const source = t.kind === 'blank' ? undefined : t.uri;
-    const { dir } = await resolveOutputDir(cfg.get<string>('outputDirectory', '.visual-link'), source, cwd);
+    const { dir } = await resolveOutputDir(cfg.get<string>('outputDirectory', '.visual-cue'), source, cwd);
     await ensureOutputDir(dir);
     await rememberOutputDir(this.host.ctx, dir);
     const style = cfg.get<string>('pathStyle', 'auto');
@@ -313,7 +314,7 @@ export class AnnotatorPanel {
     await vscode.workspace.fs.writeFile(md, Buffer.from(notes, 'utf8'));
     written.push(md);
 
-    // Pointer for Claude Code sessions outside VS Code (the /vl skill reads it).
+    // Pointer for Claude Code sessions outside VS Code (the /cue skill reads it).
     const latest = latestFilePath();
     if (latest) {
       try {
@@ -340,13 +341,13 @@ export class AnnotatorPanel {
     });
     await vscode.env.clipboard.writeText(text);
     let how: string;
-    const vl = latest !== undefined && (await skillInstalled());
+    const hasSkill = latest !== undefined && (await skillInstalled());
     if (term) {
       const how2 = await insertIntoTerminal(term, text);
       how = `Inserted into terminal “${term.name}”${how2 === 'type' ? ' (typed)' : ''} and copied to the clipboard`;
     } else {
-      how = `Copied to the clipboard: paste it into Claude Code${vl ? `, or type /${SKILL_NAME} there` : ''}`;
-      if (latest && !vl && mode !== 'never') this.offerSkill();
+      how = `Copied to the clipboard: paste it into Claude Code${hasSkill ? `, or type /${SKILL_NAME} there` : ''}`;
+      if (latest && !hasSkill && mode !== 'never') this.offerSkill();
     }
     const shown = written.map(show);
     this.host.setLastExport({ text, files: shown, md });
@@ -359,18 +360,18 @@ export class AnnotatorPanel {
     });
   }
 
-  /** Once: Claude Code is not running in a VS Code terminal, so suggest the /vl skill. */
+  /** Once: Claude Code is not running in a VS Code terminal, so suggest the /cue skill. */
   private offerSkill(): void {
-    const key = 'visualLink.skillOffered';
+    const key = 'visualCue.skillOffered';
     if (this.host.ctx.globalState.get<boolean>(key)) return;
     void this.host.ctx.globalState.update(key, true);
     void vscode.window
       .showInformationMessage(
-        `Visual Link: the reference is on the clipboard; paste it into Claude Code. If Claude Code runs in MobaXterm, tmux or another terminal, add a /${SKILL_NAME} skill: then typing /${SKILL_NAME} there opens your latest export.`,
+        `Visual Cue: the reference is on the clipboard; paste it into Claude Code. If Claude Code runs in MobaXterm, tmux or another terminal, add a /${SKILL_NAME} skill: then typing /${SKILL_NAME} there opens your latest export.`,
         `Add /${SKILL_NAME} Skill`,
       )
       .then((c) => {
-        if (c) void vscode.commands.executeCommand('visualLink.installClaudeSkill');
+        if (c) void vscode.commands.executeCommand('visualCue.installClaudeSkill');
       });
   }
 
@@ -378,7 +379,7 @@ export class AnnotatorPanel {
   private async lookupSources(payload: ExportPayload, cwd: vscode.Uri | undefined, style: string): Promise<Map<string, ItemSource>> {
     const out = new Map<string, ItemSource>();
     const t = this.target;
-    const cfg = vscode.workspace.getConfiguration('visualLink');
+    const cfg = settings();
     if (t.kind !== 'pdf' || t.uri.scheme !== 'file' || !cfg.get<boolean>('synctex', true)) return out;
     const syncFile = synctexPathFor(t.uri.fsPath);
     if (!syncFile) return out;

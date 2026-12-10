@@ -229,7 +229,7 @@ function surfaceHeading(s: ExportSurface, files: SurfaceFiles, multi: boolean): 
 export function buildNotes(payload: ExportPayload, ctx: NotesContext): string {
   const L: string[] = [];
   const multi = payload.surfaces.length > 1 || (payload.kind === 'pdf' && payload.surfaces.length === 1);
-  L.push(`# Visual Link annotations — ${ctx.title}${payload.label ? ` (${payload.label})` : ''}`, '');
+  L.push(`# Visual Cue annotations — ${ctx.title}${payload.label ? ` (${payload.label})` : ''}`, '');
 
   // ---- header
   const s0 = payload.surfaces[0];

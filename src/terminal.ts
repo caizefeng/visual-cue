@@ -51,7 +51,7 @@ export function findClaudeTerminal(pattern: string): vscode.Terminal | undefined
   return live.find((t) => re.test(t.name));
 }
 
-/** `visualLink.insertIntoTerminal`: "claude" (default), "claudeOrActive" or "never" (old booleans accepted). */
+/** `visualCue.insertIntoTerminal`: "claude" (default), "claudeOrActive" or "never" (old booleans accepted). */
 export function terminalMode(v: unknown): 'claude' | 'claudeOrActive' | 'never' {
   if (v === false || v === 'never') return 'never';
   if (v === 'claudeOrActive') return 'claudeOrActive';

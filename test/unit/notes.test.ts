@@ -54,12 +54,12 @@ test('builds notes with numbered notes, written text and other marks', () => {
     title: 'fig5.png',
     sourcePath: 'figures/fig5.png',
     createdAt: new Date(2026, 11, 7, 15, 30),
-    files: [{ png: '.visual-link/fig5_x.png', crops: ['.visual-link/fig5_x_d1.png'] }],
+    files: [{ png: '.visual-cue/fig5_x.png', crops: ['.visual-cue/fig5_x_d1.png'] }],
     sources: new Map(),
   });
-  assert.match(md, /^# Visual Link annotations — fig5\.png \(round3\)/);
+  assert.match(md, /^# Visual Cue annotations — fig5\.png \(round3\)/);
   assert.match(md, /## Request\n\nFix Fig\. 5/);
-  assert.match(md, /## Numbered notes\n\n1\. \*\*Box\*\*.*— “make panel \(b\) larger”\n {3}- Full-resolution detail: `\.visual-link\/fig5_x_d1\.png`/);
+  assert.match(md, /## Numbered notes\n\n1\. \*\*Box\*\*.*— “make panel \(b\) larger”\n {3}- Full-resolution detail: `\.visual-cue\/fig5_x_d1\.png`/);
   assert.match(md, /2\. \*\*Pin\*\* at \(1\.3%, 96%\)/);
   assert.match(md, /## Text written on the image\n\n- \*\*Comment box\*\* pointing at \(95%, 7\.7%\).*“legend outside”/);
   assert.match(md, /## Other marks \(no note\)\n\n- \*\*Arrow\*\* from/);
@@ -77,7 +77,7 @@ test('PDF notes include page sections, text under marks and LaTeX sources', () =
     title: 'main.pdf',
     sourcePath: 'paper/main.pdf',
     createdAt: new Date(2026, 11, 7, 9, 5),
-    files: [{ png: '.visual-link/main_p3.png', crops: [] }],
+    files: [{ png: '.visual-cue/main_p3.png', crops: [] }],
     sources: new Map([['0:0', { ref: 'sections/results.tex:120–121', graphics: undefined }]]),
   });
   assert.match(md, /PDF, 12 pages; annotated page 3/);

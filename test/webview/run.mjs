@@ -199,7 +199,7 @@ class Harness {
   async screen(x, y) {
     return this.page.evaluate(
       ([x, y]) => {
-        const ed = window.__visualLink.editor;
+        const ed = window.__visualCue.editor;
         const r = document.querySelector('.viewport').getBoundingClientRect();
         return { x: r.left + ed.tx + x * ed.z, y: r.top + ed.ty + y * ed.z };
       },
@@ -256,7 +256,7 @@ class Harness {
 
   async state() {
     return this.page.evaluate(() => {
-      const app = window.__visualLink;
+      const app = window.__visualCue;
       const out = {};
       for (const [k, s] of app.doc.surfaces) out[k] = { n: s.annotations.length, kinds: s.annotations.map((a) => a.kind), crop: s.crop };
       return { surfaces: out, numbers: [...app.numbers().entries()], instruction: app.doc.instruction };
@@ -324,7 +324,7 @@ class Checks {
 /** The marks list as shown, the marks of the current page, and where the focus is. */
 function listState(page) {
   return page.evaluate(() => {
-    const app = window.__visualLink;
+    const app = window.__visualCue;
     const ae = document.activeElement;
     const inCard = ae?.closest?.('li.mark');
     return {
@@ -350,14 +350,14 @@ function writeExport(host, dir, payload, opts) {
     const sb = s.page && payload.kind === 'pdf' ? `${base}_p${s.page}` : base;
     const png = `${sb}.png`;
     fs.writeFileSync(path.join(dir, png), Buffer.from(s.png, 'base64'));
-    const entry = { png: `.visual-link/${png}`, crops: [] };
+    const entry = { png: `.visual-cue/${png}`, crops: [] };
     if (s.clean) {
       fs.writeFileSync(path.join(dir, `${sb}_clean.png`), Buffer.from(s.clean, 'base64'));
-      entry.clean = `.visual-link/${sb}_clean.png`;
+      entry.clean = `.visual-cue/${sb}_clean.png`;
     }
     s.crops.forEach((c, i) => {
       fs.writeFileSync(path.join(dir, `${sb}_d${i + 1}.png`), Buffer.from(c.png, 'base64'));
-      entry.crops.push(`.visual-link/${sb}_d${i + 1}.png`);
+      entry.crops.push(`.visual-cue/${sb}_d${i + 1}.png`);
     });
     files.push(entry);
   });
@@ -485,7 +485,7 @@ const scenarios = {
 
     const payload = await h.exportPayload();
     const { md, files } = writeExport(host, h.dir, payload, { stem: 'mock_fig', title: 'mock_fig.png', sourcePath: 'figures/mock_fig.png' });
-    await h.sendExportResult([...files.map((f) => f.png), '.visual-link/mock_fig_20261207-153000.md']);
+    await h.sendExportResult([...files.map((f) => f.png), '.visual-cue/mock_fig_20261207-153000.md']);
     await h.screenshot('exported');
     console.log(md);
     return { session: await h.lastSession() };
@@ -507,7 +507,7 @@ const scenarios = {
     // Highlight a phrase in the Results paragraph (page 1).
     await h.key('h');
     const words = await h.page.evaluate(async () => {
-      const app = window.__visualLink;
+      const app = window.__visualCue;
       const ws = await app.pdf.words(1);
       return ws.filter((w) => /screening|results\.|summarises/.test(w.text)).map((w) => ({ t: w.text, x: w.x0, y: w.y0, w: w.x1 - w.x0, h: w.y1 - w.y0 }));
     });
@@ -520,7 +520,7 @@ const scenarios = {
     await h.key('PageDown');
     await h.page.waitForTimeout(900);
     const w2 = await h.page.evaluate(async () => {
-      const ws = await window.__visualLink.pdf.words(2);
+      const ws = await window.__visualCue.pdf.words(2);
       return ws.slice(0, 6).map((w) => ({ t: w.text, x: w.x0, y: w.y0, w: w.x1 - w.x0, h: w.y1 - w.y0 }));
     });
     console.log('  page2 words:', JSON.stringify(w2));
@@ -570,7 +570,7 @@ const scenarios = {
 
     // Default sizes: thin lines, medium highlighter and text.
     const unit = await h.page.evaluate(() => {
-      const s = window.__visualLink.doc.current();
+      const s = window.__visualCue.doc.current();
       return Math.max(0.6, Math.max(s.width, s.height) / 1200);
     });
     await h.key('r');
@@ -585,7 +585,7 @@ const scenarios = {
     await h.type('label');
     await h.key('Control+Enter');
     const widths = await h.page.evaluate(() =>
-      window.__visualLink.doc.current().annotations.map((a) => ({ kind: a.kind, width: a.width, fontSize: a.fontSize })),
+      window.__visualCue.doc.current().annotations.map((a) => ({ kind: a.kind, width: a.width, fontSize: a.fontSize })),
     );
     console.log('  marks:', JSON.stringify(widths), 'unit', unit.toFixed(3));
     const near = (a, b) => Math.abs(a - b) < 1e-6;
@@ -608,7 +608,7 @@ const scenarios = {
     await h.key('r');
     await h.key(']');
     await h.drag(400, 80, 520, 200);
-    const w2 = await h.page.evaluate(() => window.__visualLink.doc.current().annotations.at(-1).width);
+    const w2 = await h.page.evaluate(() => window.__visualCue.doc.current().annotations.at(-1).width);
     check(near(w2, 4 * unit), '] makes the next box M');
     await h.key('t');
     check((await sizeButtons()).startsWith('M Text'), 'text size unchanged by ] on the box tool');
@@ -618,7 +618,7 @@ const scenarios = {
     let payload = await h.exportPayload();
     check(payload.surfaces.length === 1 && payload.surfaces[0].page === 2, 'export = page 2 only');
     check(payload.surfaces[0].items.find((i) => i.kind === 'rect')?.num === 1, 'page 2 box is #1');
-    await h.sendExportResult(['.visual-link/test_p2.png', '.visual-link/test.md']);
+    await h.sendExportResult(['.visual-cue/test_p2.png', '.visual-cue/test.md']);
 
     // Switch page with the page box: page 1, its own numbering, page 2 kept but not exported.
     await h.page.click('.viewport');
@@ -638,7 +638,7 @@ const scenarios = {
     payload = await h.exportPayload();
     check(payload.surfaces.length === 1 && payload.surfaces[0].page === 1, 'export = page 1 only');
     check(payload.surfaces[0].items.find((i) => i.kind === 'rect')?.num === 1, 'page 1 box is #1');
-    await h.sendExportResult(['.visual-link/test_p1.png', '.visual-link/test.md']);
+    await h.sendExportResult(['.visual-cue/test_p1.png', '.visual-cue/test.md']);
     await h.screenshot('page1_only');
 
     // The ✎ button again, viewer now at the top (numeric zoom): page 1.
@@ -649,7 +649,7 @@ const scenarios = {
     await h.page.waitForTimeout(700);
     u = await ui();
     check(u.page === '2', `goto from the viewer (zoom 0.8, 600 px into page 2) → page 2`);
-    const n = await h.page.evaluate(() => window.__visualLink.doc.current().annotations.length);
+    const n = await h.page.evaluate(() => window.__visualCue.doc.current().annotations.length);
     check(n === 3, 'page 2 marks are back (box, highlight, text)');
     // Horizontal scrolling is not followed: no page known, nothing changes.
     await h.page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'goto', viewer: { scale: 'auto', scrollTop: 0, scrollMode: 1, spreadMode: 0, sidebarOpen: false } } })));
@@ -935,7 +935,7 @@ const scenarios = {
     await h.drag(100, 100, 300, 250);
     const all = () =>
       pg.evaluate(() => {
-        const app = window.__visualLink;
+        const app = window.__visualCue;
         return {
           page: app.editor.surface.page,
           ids: [...app.doc.surfaces.values()].flatMap((s) => s.annotations.map((a) => `${s.page}:${a.id}`)),
@@ -963,7 +963,7 @@ const scenarios = {
     t.ok(u.page === 1 && u.selected === p1b, `card title of a page-1 mark: page 1, selected (page ${u.page}, selected ${u.selected})`);
 
     // A move waiting for its target is dropped by a page switch and by undo, and leaves no history step.
-    const hist = () => pg.evaluate(() => window.__visualLink.history.undoStack.length);
+    const hist = () => pg.evaluate(() => window.__visualCue.history.undoStack.length);
     await pg.click('.viewport', { position: { x: 5, y: 5 } });
     const h0 = await hist();
     await h.key('m');
@@ -979,7 +979,7 @@ const scenarios = {
     u = await all();
     // Only the move goes: the step before (the × on the first page-1 mark) stays done.
     t.ok(u.ids.join() === [`1:${p1b}`, p2].join(), `Ctrl+Z during a move drops just the move (${u.ids})`);
-    const busy = await pg.evaluate(() => !!window.__visualLink.editor.pendingMove);
+    const busy = await pg.evaluate(() => !!window.__visualCue.editor.pendingMove);
     t.ok(!busy, 'no move left waiting for a target');
     t.done();
   },
@@ -1024,7 +1024,7 @@ const scenarios = {
       window.dispatchEvent(new MessageEvent('message', { data: { type: 'insertImage', bytes, mime: 'image/png', name: 'mock_fig.png' } }));
     });
     await pg.waitForTimeout(400);
-    const tools = await pg.evaluate(() => ({ tool: window.__visualLink.editor.tool, lit: [...document.querySelectorAll('header.toolbar button.tool.active')].map((b) => b.dataset.tool) }));
+    const tools = await pg.evaluate(() => ({ tool: window.__visualCue.editor.tool, lit: [...document.querySelectorAll('header.toolbar button.tool.active')].map((b) => b.dataset.tool) }));
     t.ok(tools.tool === 'select' && tools.lit.join() === 'select', `image placed: Select tool, Select button lit (tool ${tools.tool}, lit ${tools.lit})`);
     // Restore after marking: the old marks join the new ones. Their ids are taken (by other
     // kinds of mark), so they get new ones; every card shows its own mark.
@@ -1038,7 +1038,7 @@ const scenarios = {
       ] } },
       images: {},
     };
-    await pg.evaluate((s) => window.__visualLink['offerRestore'](s), session);
+    await pg.evaluate((s) => window.__visualCue['offerRestore'](s), session);
     await pg.click('.banner button.primary');
     await pg.waitForTimeout(200);
     const cards = await pg.evaluate(() => [...document.querySelectorAll('.marks li.mark')].map((li) => `${li.querySelector('.kind').textContent}|${li.querySelector('textarea').placeholder}|${li.querySelector('textarea').value}`));
@@ -1061,9 +1061,9 @@ const scenarios = {
     const texts = () =>
       pg.evaluate((id) => ({
         request: document.querySelector('textarea.instruction').value,
-        doc: window.__visualLink.doc.instruction,
-        note: window.__visualLink.doc.current().annotations.find((a) => a.id === id)?.note,
-        n: window.__visualLink.doc.current().annotations.length,
+        doc: window.__visualCue.doc.instruction,
+        note: window.__visualCue.doc.current().annotations.find((a) => a.id === id)?.note,
+        n: window.__visualCue.doc.current().annotations.length,
       }), r2);
     await pg.fill('textarea.instruction', '');
     await click('textarea.instruction');
@@ -1105,7 +1105,7 @@ const scenarios = {
     const t = new Checks();
     const S = () =>
       pg.evaluate(() => {
-        const app = window.__visualLink;
+        const app = window.__visualCue;
         const s = app.doc.current();
         return {
           marks: s.annotations.map((a) => ({ id: a.id, kind: a.kind, width: a.width, dash: !!a.dash, color: a.color, note: a.note, x: a.x ?? a.x1, y: a.y ?? a.y1 })),
@@ -1155,7 +1155,7 @@ const scenarios = {
     u = await S();
     t.ok(JSON.stringify(u.crop) === crop0, `a 3 px slip outside the crop keeps it (${JSON.stringify(u.crop)})`);
     await pg.evaluate(() => {
-      const app = window.__visualLink;
+      const app = window.__visualCue;
       app.doc.current().crop = undefined;
       app.editor.select(null);
       app.editor.render();
@@ -1261,13 +1261,13 @@ const scenarios = {
       await h.type(`line ${i}`);
       await h.key('Enter');
     }
-    const v0 = await pg.evaluate(() => [window.__visualLink.editor.tx, window.__visualLink.editor.ty].join());
+    const v0 = await pg.evaluate(() => [window.__visualCue.editor.tx, window.__visualCue.editor.ty].join());
     const box = await pg.locator('.note-popup textarea').boundingBox();
     await pg.mouse.move(box.x + 30, box.y + 20);
     await pg.evaluate(() => (document.querySelector('.note-popup textarea').scrollTop = 0));
     await pg.mouse.wheel(0, 120);
     await pg.waitForTimeout(150);
-    const v1 = await pg.evaluate(() => [window.__visualLink.editor.tx, window.__visualLink.editor.ty].join());
+    const v1 = await pg.evaluate(() => [window.__visualCue.editor.tx, window.__visualCue.editor.ty].join());
     const st = await pg.evaluate(() => document.querySelector('.note-popup textarea').scrollTop);
     t.ok(v1 === v0 && st > 0, `wheel over the note: note scrolled (${st}), canvas still (${v0} → ${v1})`);
     await h.key('Escape');
@@ -1317,7 +1317,7 @@ const scenarios = {
     await h.init({ kind: 'pdf', title: 'test.pdf', file: 'test/fixtures/latex/test.pdf', restore: session });
     const D = () =>
       pg.evaluate(() => {
-        const app = window.__visualLink;
+        const app = window.__visualCue;
         const per = {};
         for (const [k, s] of app.doc.surfaces) per[k] = s.annotations.map((a) => a.id).join();
         for (const k of app.doc.pendingKeys()) per[k + '(pending)'] = app.doc.pending.get(k).annotations.map((a) => a.id).join();
@@ -1403,19 +1403,19 @@ const scenarios = {
     await pg.click('textarea.instruction');
     await h.type('new request');
     await h.init({ kind: 'pdf', title: 'test.pdf', file: 'test/fixtures/latex/test.pdf', restore: session });
-    let u = await pg.evaluate(() => ({ doc: window.__visualLink.doc.instruction, focus: document.activeElement?.className }));
+    let u = await pg.evaluate(() => ({ doc: window.__visualCue.doc.instruction, focus: document.activeElement?.className }));
     t.ok(u.doc === 'new request' && u.focus === 'instruction', `Request typed while loading: kept in the doc, focus not taken (doc "${u.doc}", focus ${u.focus})`);
     // Mark page 1 first (ids a1, a2 again), then Restore.
     await pg.click('.viewport', { position: { x: 5, y: 5 } });
     await h.key('r');
     await h.drag(350, 100, 550, 250);
     await h.drag(350, 400, 550, 550);
-    const mine = await pg.evaluate(() => window.__visualLink.doc.current().annotations.map((a) => a.id));
+    const mine = await pg.evaluate(() => window.__visualCue.doc.current().annotations.map((a) => a.id));
     await pg.click('.banner button.primary');
     await pg.waitForTimeout(300);
     const D = () =>
       pg.evaluate(() => {
-        const app = window.__visualLink;
+        const app = window.__visualCue;
         const ids = [];
         for (const s of app.doc.surfaces.values()) for (const a of s.annotations) ids.push(`${s.key}:${a.id}`);
         for (const k of app.doc.pendingKeys()) for (const a of app.doc.pending.get(k).annotations) ids.push(`${k}:${a.id}`);

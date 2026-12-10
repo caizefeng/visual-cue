@@ -1,6 +1,6 @@
-# Visual Link — CLAUDE.md
+# Visual Cue — CLAUDE.md
 
-VS Code extension: sketch on / annotate images, PDF pages (incl. LaTeX Workshop's viewer) and blank canvases, then export an annotated PNG + Markdown notes and hand `@png @md` to Claude Code. It pastes into a VS Code terminal running `claude`; otherwise it copies to the clipboard, and `/vl` works in MobaXterm/tmux. Built for paper writing with Claude Code, locally and over Remote-SSH.
+VS Code extension: sketch on / annotate images, PDF pages (incl. LaTeX Workshop's viewer) and blank canvases, then export an annotated PNG + Markdown notes and hand `@png @md` to Claude Code. It pastes into a VS Code terminal running `claude`; otherwise it copies to the clipboard, and `/cue` works in MobaXterm/tmux. Built for paper writing with Claude Code, locally and over Remote-SSH.
 
 The main user runs Claude Code in **MobaXterm**, not VS Code's terminal, and uses VS Code only through Remote-SSH. Never assume a `code` CLI on the remote; give UI-only instructions.
 
@@ -20,7 +20,8 @@ The main user runs Claude Code in **MobaXterm**, not VS Code's terminal, and use
   - `panel.ts` `AnnotatorPanel` webview (CSP + nonce), sessions in workspaceState, export (PNGs, notes, terminal insert), SyncTeX lookups for marks
   - `notes.ts` (pure) builds the Markdown notes; `paths.ts` (pure) path containment / relative paths; `synctex.ts` (pure-ish) parser, reverse/forward search, `\includegraphics` lookup
   - `output.ts` output dir resolution, `.gitignore`, display paths (absolute ones realpath'd), retention; `terminal.ts` Claude terminal detection (running `claude` via shell-integration events → name), modes `claude`/`claudeOrActive`/`never`, paste insert
-  - `handoff.ts` (pure) `latest.md` + `/vl` SKILL.md builders; `claude.ts` writes the pointer, installs `~/.claude/skills/vl/SKILL.md` (respects `CLAUDE_CONFIG_DIR`)
+  - `handoff.ts` (pure) `latest.md` + `/cue` SKILL.md builders; `claude.ts` writes the pointer, installs `~/.claude/skills/cue/SKILL.md` (respects `CLAUDE_CONFIG_DIR`) and removes the old `/vl` skill Visual Link wrote
+  - `config.ts` `settings()`: reads `visualCue.*`, falling back to a value set under the pre-0.2.0 name `visualLink.*`. Read settings through it, never `getConfiguration` directly.
 - `shared/` used by both sides: `protocol.ts` message types, `bytes.ts` binary transfer helpers, `viewerpage.ts` (pure) page in view of a pdf.js viewer from zoom + scrollTop
 - `webview/src/` annotator UI: `app.ts` (state, messages, sidebar), `editor.ts` (tools, selection, handles), `model.ts` (marks, undo, restore; no DOM, unit-tested), `render.ts`/`exporter.ts` (SVG + canvas export, legend, crops), `pdf.ts`, `text.ts`, `geom.ts`, `icons.ts`, `style.css`
 - `test/unit/` node:test (notes, synctex, paths, handoff, viewerpage, model); `test/webview/run.mjs` Playwright harness (annotator in Edge with a mocked host); `test/e2e/` real VS Code (`vscode.mjs` local, `remote.mjs` Remote-SSH, `demo.mjs` README video recorder, `lib.mjs` helpers); `test/fixtures/` LaTeX test doc (2 letter pages) + SyncTeX + CLI reference; `test/fixtures/demo/` demo paper (synthetic data; `make_figure.py`, built PDF + SyncTeX with neutral paths)
@@ -35,19 +36,24 @@ npm run build          # dev build (sourcemaps)
 npm run typecheck      # host + webview tsconfigs
 npm run test:unit      # esbuild --tests → node --test out-test/*.test.js
 node test/webview/run.mjs all             # UI scenarios: image restore pdf single blank paste sidebar sidebarPdf editing tools restorePdf restoreLate (+ layout alone) → test-results/webview/
-npm run package        # production build + vsce → dist-vsix/visual-link-<ver>.vsix
+npm run package        # production build + vsce → dist-vsix/visual-cue-<ver>.vsix
 node test/e2e/vscode.mjs [--keep]         # isolated real VS Code (needs package first; copies local LaTeX Workshop if installed)
 VL_REMOTE_HOST=host VL_REMOTE_DIR=/abs/scratch node test/e2e/remote.mjs [--keep]   # Remote-SSH E2E
 node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-record docs/demo.gif + demo.mp4 (ffmpeg, local LW, logged-in claude, .tools/tinytex + demo-py)
 ```
 - Repo: https://github.com/caizefeng/visual-link (public). `MEMORY.md` is gitignored (a local task log with the developer's cluster details); keep cluster paths, hosts and paper names out of committed files and fixtures.
-- Marketplace: `caizefeng18.visual-link` (publisher `caizefeng18`) from 0.1.3. 0.1.2 and earlier were VSIX-only, as `visual-link.visual-link`. VS Code keeps state per extension ID, so sessions saved by the old ID don't carry over.
+- Name: **Visual Cue** (`caizefeng18.visual-cue`) from 0.2.0. It was Visual Link before, and the repo keeps that name for now.
+  - 0.1.2 and earlier were VSIX-only, as `visual-link.visual-link`.
+  - 0.1.3 (`caizefeng18.visual-link`) was rejected by the Marketplace's spam filter ("Your extension has suspicious content"), so it is GitHub-only.
+  - VS Code keeps state per extension ID, so saved sessions don't carry over between IDs.
+  - Kept for upgrades: old settings via `config.ts`, `.visual-link/` in `.gitignore`, and removal of the old `/vl` skill.
 - Release:
   - Bump the version in `package.json` and both root entries of `package-lock.json`, add a CHANGELOG entry, commit, push.
   - Publish a GitHub release `vX.Y.Z` at that commit. There is no `gh` here: use the REST API with the Git Credential Manager token (`git credential fill`, never printed).
   - `publish.yml` runs on ubuntu: tag = version check, typecheck, unit tests, package. It attaches the VSIX to the release (don't upload one by hand), then runs `vsce publish --oidc --skip-duplicate`.
   - A manual run (workflow_dispatch) only builds and tests. A GitHub pre-release gets the VSIX but isn't published to the Marketplace.
-  - Marketplace auth is Trusted Publishing: the publisher's policy names owner `caizefeng`, repo `visual-link`, workflow `publish.yml` and no environment. Renaming the file breaks publishing.
+  - Marketplace auth is Trusted Publishing: the publisher's policy names owner `caizefeng`, repo `visual-link`, workflow `publish.yml` and no environment. Renaming the file or the repo breaks publishing until the policy is updated.
+  - The spam filter rejects at upload with no reason given. Only support (VSMarketplace@microsoft.com) can say why. Words that trip it in names and descriptions, from public reports: "LINK" (2022 warez spam), "free", blocked URL shorteners.
 - Demo recorder: the window is forced to 1x (`--force-device-scale-factor=1`) and sized to 1360x850 with Win32 `MoveWindow`; cursor and captions are DOM overlays in the workbench; frames come from CDP `Page.startScreencast` (it includes webview iframes). The take fails if the window changes size (someone clicked or maximized it). The workspace path shows in the video, so it defaults to `C:\vl-demo\paper`.
 - Demo recorder, Claude Code part: real `claude` runs in the demo's VS Code terminal (panel on the right, 660 px) and makes the edits.
   - encode() fast-forwards Claude's thinking and processing time between the `fastStart` and `fastEnd` marks in frames.json.
@@ -60,9 +66,9 @@ node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-r
   - Pre-seeded `.claude.json` (`hasCompletedOnboarding`, `hasSeenAutoDefaultNotice`, `lastClawdEntranceVersion`, project trust) → no first-run screens; `settings.json` allows Bash/Edit/Write and has a Stop hook (`echo stop >> "$VL_DEMO_EVENTS"`, runs in Git Bash) that ends the wait.
   - On Windows, Claude Code's Bash tool starts from the registry PATH (+ `~/.bashrc`), not the PATH it inherits: a SessionStart hook appends `export PATH="<.tools dirs>:$PATH"` to `$CLAUDE_ENV_FILE` (sourced before each command). Without it the take's Claude finds no python/pdflatex.
   - `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1`, or Claude Code installs its extension into the real VS Code via `code`. Also off: claude.ai MCP servers, auto memory, feedback survey, nonessential traffic.
-  - The terminal is `powershell -NoProfile` (the user's profile runs `conda init`: "(base)" prompt, conda Python first on PATH) and dot-sources VS Code's `shellIntegration.ps1` itself, so Visual Link still sees `claude` running.
+  - The terminal is `powershell -NoProfile` (the user's profile runs `conda init`: "(base)" prompt, conda Python first on PATH) and dot-sources VS Code's `shellIntegration.ps1` itself, so Visual Cue still sees `claude` running.
   - `--check` stops after starting Claude Code and saves `preroll.png`/`preroll.txt` (no prompt, no tokens).
-- Quick Open can't find exports: `.visual-link/.gitignore` (`*`) hides them from search. Open them from the Explorer ("Reveal Output Folder").
+- Quick Open can't find exports: `.visual-cue/.gitignore` (`*`) hides them from search. Open them from the Explorer ("Reveal Output Folder").
 - Fresh VS Code profiles show an empty secondary side bar (Ctrl+Alt+B hides it) and, with LW installed, ask which PDF editor to use (`workbench.editorAssociations` `*.pdf` → `latex-workshop-pdf-hook`).
 - In Git Bash, `/abs/...` env values get rewritten to Windows paths: `export MSYS2_ENV_CONV_EXCL=VL_REMOTE_DIR`.
 - Launch remote windows with `--folder-uri=<uri>` as one argument (as two, Code.exe exits immediately on Windows).
@@ -93,8 +99,8 @@ node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-r
 - Write backslash-containing code with the Edit/Write tools (heredocs through Bash mangle `\` and Python writes CRLF here).
 - Line endings LF.
 
-## Settings (contributes.configuration, prefix `visualLink.`)
-outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans accepted), terminalNamePattern, insertTemplate (`${pngs} ${md} `), latestFile (`~/.visual-link/latest.md`), pathStyle (auto/relative/absolute), useAtMentions, maxExportSize, legend, includeCleanCopy, detailCrops (auto/always/never), synctex, retentionDays, openBeside, blankCanvasSize. No secrets. `CLAUDE_CONFIG_DIR` (if set in the extension host's env) relocates the skill like Claude Code does.
+## Settings (contributes.configuration, prefix `visualCue.`)
+outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans accepted), terminalNamePattern, insertTemplate (`${pngs} ${md} `), latestFile (`~/.visual-cue/latest.md`), pathStyle (auto/relative/absolute), useAtMentions, maxExportSize, legend, includeCleanCopy, detailCrops (auto/always/never), synctex, retentionDays, openBeside, blankCanvasSize. No secrets. `CLAUDE_CONFIG_DIR` (if set in the extension host's env) relocates the skill like Claude Code does.
 
 ## Architecture decisions
 - **Webview does rendering, host does files**: PDF.js and canvas export run in the (local) webview; the host (remote under SSH) reads source bytes and writes exports. Works the same locally and remotely.
@@ -105,22 +111,22 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
   - `lwviewer.ts` finds LW's loaded `out/src/preview/viewer/pdfviewermanager.js` in `require.cache` (same extension host; never `require()` a second copy) → `getPanels(uri)` → the visible/active panel's `.state`.
   - The webview computes the page (`shared/viewerpage.ts`): LW's pdf.js always uses `removePageBorders` → pages 10 px apart from y = 0, height `floor(pt × scale × 4/3)`; presets (`auto` = min(1.25, width fit)…) use this panel's size (same editor group), minus a native scrollbar and LW's 230 px sidebar when open. Spreads and horizontal/wrapped/page scrolling aren't followed (→ all pages).
 - **Sizes per kind** (`SizeKind` in editor.ts): line width, highlighter width and text size are separate S/M/L/XL choices. Defaults: lines S, highlighter M (covers a text line), text M. The size buttons show the current tool's kind.
-- Exports go to `<project root>/.visual-link/` (inside Claude's working dir → no permission prompt) with a `.gitignore` of `*`.
+- Exports go to `<project root>/.visual-cue/` (inside Claude's working dir → no permission prompt) with a `.gitignore` of `*`.
 - Terminal insert = clipboard + `workbench.action.terminal.paste` (bracketed paste in Claude Code), fallback `sendText(…, false)`. It never presses Enter, and pastes only into a terminal detected as running `claude`. An arbitrary active terminal would get paths relative to the wrong cwd.
 - **Claude Code outside VS Code** (MobaXterm/tmux on any login node):
   - The clipboard gets absolute, realpath'd `@` paths. Claude Code records its cwd as the physical path (`/global/cfs/...`, not `~/WORK/...`), so reads stay inside the working dir.
-  - Every export also writes `latest.md`, and the `/vl` skill reads it.
-  - The skill uses Read + `allowed-tools: Read(~/…latest.md), Read(//**/.visual-link/**)`, not `!cat` injection: a failed permission check on an injected command aborts the whole skill.
+  - Every export also writes `latest.md`, and the `/cue` skill reads it.
+  - The skill uses Read + `allowed-tools: Read(~/…latest.md), Read(//**/.visual-cue/**)`, not `!cat` injection: a failed permission check on an injected command aborts the whole skill.
   - Docs: personal skills live in `~/.claude/skills/<name>/SKILL.md`; `.claude/commands/` is the older format.
 - **Marketplace with Trusted Publishing**: VSIX installs never auto-update, and each SSH host keeps its own copy. VS Code updates a Marketplace copy everywhere, a host's copy while a window is connected to it. GitHub Actions signs in with OIDC instead of a PAT: Azure DevOps global PATs are being retired, and there is no secret to store.
 
 ## Status
-- Working and E2E-verified on Windows VS Code 1.149: image preview button, LW PDF editor button, LW viewer-tab button, `.tex` cursor → page, SyncTeX notes, export files, terminal targeting (terminal running `claude`), relative `@` references, external-terminal flow (no paste, absolute clipboard paths, latest.md, /vl skill install via the offer → modal → SKILL.md).
-- Not verified: `/vl` inside a live Claude Code session (no Claude Code runs were made on the user's account).
+- Working and E2E-verified on Windows VS Code 1.149: image preview button, LW PDF editor button, LW viewer-tab button, `.tex` cursor → page, SyncTeX notes, export files, terminal targeting (terminal running `claude`), relative `@` references, external-terminal flow (no paste, absolute clipboard paths, latest.md, /cue skill install via the offer → modal → SKILL.md).
+- Not verified: `/cue` inside a live Claude Code session (no Claude Code runs were made on the user's account).
 - Remote-SSH E2E-verified (Windows client → an HPC login node):
   - Install via the Extensions view's "Install in SSH: host" button (no `code` CLI); extension host runs remotely; exports + SyncTeX on the remote.
   - External-terminal flow: nothing pasted into VS Code's bash; the local clipboard gets `@/abs/...` remote paths; `latest.md` written on the remote; files readable from another login node.
-  - The `/vl` dialog targets the remote home (dismissed in the test, never written).
+  - The `/cue` dialog targets the remote home (dismissed in the test, never written).
   - Earlier run, before the claudeOrActive change: paste into a remote terminal running `claude`.
 - v0.1.1 page in view, E2E-verified locally and over Remote-SSH (LW 10.20.1 in the test server):
   - LW editor at the top → page 1; scrolled → that page only (new panel and open panel); LW "View LaTeX PDF" tab in a half-width split → right page.
@@ -131,5 +137,6 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
   - Claude edits `make_figure.py` and `paper.tex` with diffs on screen and rebuilds; LW reloads the PDF.
 - Verified in the demo sessions (Claude Code 2.1.339, Windows): `@….md` is attached as a file, `@….png` is **not** attached. Claude opened the PNG with its Read tool as its first step. The notes always list the PNG paths, so this works; keep them there.
 - v0.1.2 (2026-12-09): fixes to the Marks list, focus, undo, restore, the toolbar and saves (see CHANGELOG). The harness scenarios `sidebar`, `sidebarPdf`, `editing`, `tools`, `restorePdf` and `restoreLate` cover them with real clicks, and `paste` checks that saves send the screenshot once. `vscode.mjs` step [2a] checks the ×, Ctrl+Z and a Move cancelled by Ctrl+Z in a real VS Code webview, where VS Code's undo echo shows up. All pass: 28 unit tests, 12 harness scenarios plus `layout`, 39 E2E checks (VS Code 1.149, LW 10.20.1). Remote-SSH E2E not re-run for 0.1.2.
-- v0.1.3 (2026-12-09): first Marketplace release, through `publish.yml`. Same code as 0.1.2, new publisher.
+- v0.1.3 (2026-12-09): new publisher plus `publish.yml`. CI built, tested and attached the VSIX, and the OIDC sign-in worked, but the Marketplace rejected the upload as "suspicious content". GitHub-only.
+- v0.2.0 (2026-12-09): renamed to Visual Cue (ID, commands, settings, `.visual-cue/`, `~/.visual-cue/latest.md`, `/cue`) to get past that filter, with compatibility for the old names (see Name above). The demo GIF predates the rename: two captions say "Visual Link" and "/vl", and the pasted paths show `.visual-link/`. `demo.mjs` (already renamed) can re-record it; that runs Claude Code on the user's account.
 - Not supported: annotating inside other extensions' webviews directly (we open our own panel); Office docs (use screenshot → "Annotate Image from Clipboard").

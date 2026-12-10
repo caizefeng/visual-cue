@@ -1,4 +1,4 @@
-"""Figure for the Visual Link demo paper: synthetic data, not measurements.
+"""Figure for the Visual Cue demo paper: synthetic data, not measurements.
 
     python make_figure.py   # writes figures/cycling.png (needs numpy, matplotlib)
 """

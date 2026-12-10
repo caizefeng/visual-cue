@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { isInsidePath, relativePath } from './paths';
 
 const ROOT_MARKERS = ['.git', 'CLAUDE.md', '.claude'];
-/** Matches files written by Visual Link (used for retention cleanup). */
+/** Matches files written by Visual Cue (used for retention cleanup). */
 export const EXPORT_FILE = /_\d{8}-\d{6}(_p\d+)?(_d\d+|_clean)?\.(png|md)$/;
 
 async function exists(uri: vscode.Uri): Promise<boolean> {
@@ -59,7 +59,7 @@ export interface OutputResolution {
  * workspace folder, the first workspace folder, the OS temp dir.
  */
 export async function resolveOutputDir(setting: string, source: vscode.Uri | undefined, cwd: vscode.Uri | undefined): Promise<OutputResolution> {
-  const raw = (setting || '.visual-link').trim();
+  const raw = (setting || '.visual-cue').trim();
   const expanded = raw.startsWith('~') ? path.join(os.homedir(), raw.slice(1)) : raw;
   const scheme = source?.scheme ?? vscode.workspace.workspaceFolders?.[0]?.uri.scheme ?? 'file';
   if (path.isAbsolute(expanded) || /^[A-Za-z]:[\\/]/.test(expanded)) {
@@ -75,7 +75,7 @@ export async function resolveOutputDir(setting: string, source: vscode.Uri | und
     if (!anchor) anchor = vscode.Uri.joinPath(source, '..');
   }
   if (!anchor) anchor = cwd ?? vscode.workspace.workspaceFolders?.[0]?.uri;
-  if (!anchor) anchor = vscode.Uri.file(path.join(os.tmpdir(), 'visual-link-root'));
+  if (!anchor) anchor = vscode.Uri.file(path.join(os.tmpdir(), 'visual-cue-root'));
   return { dir: vscode.Uri.joinPath(anchor, expanded.replace(/\\/g, '/')), cwd };
 }
 
@@ -83,7 +83,7 @@ export async function ensureOutputDir(dir: vscode.Uri): Promise<void> {
   await vscode.workspace.fs.createDirectory(dir);
   const gi = vscode.Uri.joinPath(dir, '.gitignore');
   if (!(await exists(gi))) {
-    await vscode.workspace.fs.writeFile(gi, Buffer.from('# Visual Link exports (temporary annotated images for Claude Code)\n*\n'));
+    await vscode.workspace.fs.writeFile(gi, Buffer.from('# Visual Cue exports (temporary annotated images for Claude Code)\n*\n'));
   }
 }
 
@@ -122,19 +122,19 @@ export function displayPath(uri: vscode.Uri, cwd: vscode.Uri | undefined, style:
 
 /** Remember an output dir so retention cleanup can visit it later. */
 export async function rememberOutputDir(ctx: vscode.ExtensionContext, dir: vscode.Uri): Promise<void> {
-  const list = ctx.globalState.get<string[]>('visualLink.outputDirs', []);
+  const list = ctx.globalState.get<string[]>('visualCue.outputDirs', []);
   const s = dir.toString();
   if (!list.includes(s)) {
     list.push(s);
-    await ctx.globalState.update('visualLink.outputDirs', list.slice(-50));
+    await ctx.globalState.update('visualCue.outputDirs', list.slice(-50));
   }
 }
 
-/** Delete exports older than `days` in the folders Visual Link wrote to. */
+/** Delete exports older than `days` in the folders Visual Cue wrote to. */
 export async function cleanupOldExports(ctx: vscode.ExtensionContext, days: number, log: (s: string) => void): Promise<void> {
   if (!days || days <= 0) return;
   const cutoff = Date.now() - days * 86_400_000;
-  const dirs = ctx.globalState.get<string[]>('visualLink.outputDirs', []);
+  const dirs = ctx.globalState.get<string[]>('visualCue.outputDirs', []);
   const keep: string[] = [];
   for (const d of dirs) {
     const dir = vscode.Uri.parse(d);
@@ -163,5 +163,5 @@ export async function cleanupOldExports(ctx: vscode.ExtensionContext, days: numb
     }
     if (removed) log(`Retention: removed ${removed} old export file(s) from ${dir.fsPath}`);
   }
-  await ctx.globalState.update('visualLink.outputDirs', keep);
+  await ctx.globalState.update('visualCue.outputDirs', keep);
 }

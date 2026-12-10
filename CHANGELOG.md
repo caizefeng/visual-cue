@@ -1,12 +1,21 @@
 # Changelog
 
+## 0.2.0 — 2026-12-09
+
+Visual Link is now **Visual Cue**. It is on the VS Code Marketplace as `caizefeng18.visual-cue`, so VS Code keeps it up to date, on Remote-SSH hosts too.
+
+- Install it from the Extensions view (search for "Visual Cue"). Uninstall Visual Link first, locally and on each SSH host: the extension ID changed, so VS Code would run both.
+- Commands and settings are now `visualCue.*`. Settings you set as `visualLink.*` still apply until you set the new ones.
+- Exports go to `.visual-cue/`, and the copy of the latest notes to `~/.visual-cue/latest.md`. Old `.visual-link/` folders can be deleted.
+- The Claude Code skill is now `/cue`. **Add /cue Skill to Claude Code** removes the `/vl` skill that Visual Link added, so it can't open an old export.
+- Annotation sessions saved for Restore don't carry over: VS Code keeps them per extension ID.
+
 ## 0.1.3 — 2026-12-09
 
-Visual Link is now on the VS Code Marketplace, so VS Code keeps it up to date, on Remote-SSH hosts too.
+Prepared for the VS Code Marketplace, but the Marketplace's automatic screening rejected the upload, so this version is only on GitHub. 0.2.0 is the first Marketplace version, under the new name.
 
-- The extension ID changes from `visual-link.visual-link` to `caizefeng18.visual-link`. If you installed 0.1.2 or earlier from a `.vsix` file, uninstall that copy, locally and on each SSH host, then install Visual Link from the Extensions view.
-- Annotation sessions that the old copy saved for Restore don't carry over: VS Code keeps them per extension ID. Settings, keybindings, exported files and the `/vl` skill are not affected.
-- Each GitHub release now gets its `.vsix` from GitHub Actions, built from the release's tag, the same build that goes to the Marketplace.
+- The extension ID changed from `visual-link.visual-link` to `caizefeng18.visual-link`.
+- Each GitHub release now gets its `.vsix` from GitHub Actions, built from the release's tag.
 
 ## 0.1.2 — 2026-12-09
 

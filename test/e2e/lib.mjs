@@ -25,6 +25,15 @@ export function failureCount() {
   return failures;
 }
 
+/** dist-vsix/<name>-<version>.vsix of the current package.json (`npm run package` writes it).
+ *  Not "the last .vsix by name": the folder keeps old builds, and the name changed in 0.2.0. */
+export function currentVsix(root) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const file = `${pkg.name}-${pkg.version}.vsix`;
+  if (!fs.existsSync(path.join(root, 'dist-vsix', file))) throw new Error(`dist-vsix/${file} is missing: run npm run package first`);
+  return file;
+}
+
 /** Run the VS Code CLI the way bin/code.cmd does (avoids cmd.exe quoting issues). */
 export function codeCli(args, opts = {}) {
   const commitDir = fs.readdirSync(CODE_DIR).find((d) => fs.existsSync(path.join(CODE_DIR, d, 'resources', 'app', 'out', 'cli.js')));
@@ -92,7 +101,7 @@ export function launchCode(args, port, env = {}) {
 /** Current clipboard text (Windows). */
 export const readClipboard = () => (saveClipboard() ?? '').replace(/\r?\n$/, '');
 
-/** Click a button in a notification toast, e.g. "Add /vl Skill". */
+/** Click a button in a notification toast, e.g. "Add /cue Skill". */
 export async function clickNotificationButton(page, label, timeout = 15000) {
   const btn = page.locator('.notification-toast .monaco-button', { hasText: label }).first();
   await btn.waitFor({ state: 'visible', timeout });
@@ -167,7 +176,7 @@ export async function quickOpen(page, name) {
 }
 
 export function annotateButton(page) {
-  return page.locator('.editor-group-container.active .editor-actions .action-item a[aria-label^="Annotate with Visual Link"]').first();
+  return page.locator('.editor-group-container.active .editor-actions .action-item a[aria-label^="Annotate with Visual Cue"]').first();
 }
 
 export async function clickAnnotateButton(page) {
@@ -182,7 +191,7 @@ export async function annotatorFrame(page, exclude = new Set(), timeout = 60000)
     async () => {
       for (const f of page.frames()) {
         if (exclude.has(f)) continue;
-        const ok = await f.evaluate(() => !!window.__visualLink && document.querySelector('.loading')?.hidden === true).catch(() => false);
+        const ok = await f.evaluate(() => !!window.__visualCue && document.querySelector('.loading')?.hidden === true).catch(() => false);
         if (ok) return f;
       }
       return undefined;
@@ -227,13 +236,13 @@ export async function lwScrollTo(frame, pageNo, scale) {
 
 /** Page shown by an annotator frame and whether it is in single-page mode (no thumbnails). */
 export async function annotatorPage(frame) {
-  return frame.evaluate(() => ({ page: window.__visualLink.page, single: document.querySelector('.thumbs').hidden }));
+  return frame.evaluate(() => ({ page: window.__visualCue.page, single: document.querySelector('.thumbs').hidden }));
 }
 
 export async function docToPage(frame, x, y) {
   const vp = await frame.locator('.viewport').boundingBox();
   const t = await frame.evaluate(() => {
-    const ed = window.__visualLink.editor;
+    const ed = window.__visualCue.editor;
     return { z: ed.z, tx: ed.tx, ty: ed.ty };
   });
   return { x: vp.x + t.tx + x * t.z, y: vp.y + t.ty + y * t.z };
@@ -253,7 +262,7 @@ export async function terminalText(page) {
   return page.evaluate(() => [...document.querySelectorAll('.terminal .xterm-rows')].map((r) => r.textContent).join('\n'));
 }
 
-export function extensionLog(userDataDir, name = 'Visual Link') {
+export function extensionLog(userDataDir, name = 'Visual Cue') {
   try {
     const logs = path.join(userDataDir, 'logs');
     const find = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(d, e.name)) : [path.join(d, e.name)]));

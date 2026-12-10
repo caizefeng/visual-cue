@@ -43,6 +43,7 @@ import {
   codeCli,
   connect,
   copyLocalExtension,
+  currentVsix,
   docToPage,
   CODE_DIR,
   launchCode,
@@ -58,7 +59,7 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = new Set(process.argv.slice(2));
-const WORK = process.env.E2E_DIR ?? path.join(os.tmpdir(), 'visual-link-demo');
+const WORK = process.env.E2E_DIR ?? path.join(os.tmpdir(), 'visual-cue-demo');
 const UD = path.join(WORK, 'user-data');
 const EXT = path.join(WORK, 'extensions');
 const FRAMES = path.join(WORK, 'frames');
@@ -94,7 +95,7 @@ const ENV_SH = path.join(WORK, 'claude-path.sh');
 const posixPath = (p) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 
 // The terminal runs PowerShell without your profile (conda, prompt themes…), so it
-// loads VS Code's shell integration itself: Visual Link sees `claude` running there.
+// loads VS Code's shell integration itself: Visual Cue sees `claude` running there.
 function shellIntegrationScript() {
   const rel = path.join('resources', 'app', 'out', 'vs', 'workbench', 'contrib', 'terminal', 'common', 'scripts', 'shellIntegration.ps1');
   const dirs = ['', ...fs.readdirSync(CODE_DIR)].map((d) => path.join(CODE_DIR, d, rel));
@@ -159,7 +160,7 @@ function setup(claudeVersion) {
       '',
       '- `python make_figure.py` writes `figures/cycling.png`.',
       '- Build the PDF with `pdflatex -synctex=1 -interaction=nonstopmode paper.tex`, twice.',
-      '- `.visual-link/` holds my annotated pages: read the `.md` notes and look at the `.png` before editing.',
+      '- `.visual-cue/` holds my annotated pages: read the `.md` notes and look at the `.png` before editing.',
       '  Numbered marks in the image match the numbered notes.',
       '- Change files with the Edit tool (not scripts), so I can follow each diff.',
       '',
@@ -206,8 +207,8 @@ function setup(claudeVersion) {
         'latex-workshop.view.pdf.viewer': 'tab',
         'latex-workshop.latex.autoBuild.run': 'never', // Claude Code builds
         'latex-workshop.message.update.show': false,
-        'visualLink.retentionDays': 0,
-        'visualLink.latestFile': '', // no "/vl skill" offer in the video
+        'visualCue.retentionDays': 0,
+        'visualCue.latestFile': '', // no "/cue skill" offer in the video
       },
       null,
       1,
@@ -257,7 +258,7 @@ function setup(claudeVersion) {
     ),
   );
 
-  const vsix = fs.readdirSync(path.join(ROOT, 'dist-vsix')).filter((f) => f.endsWith('.vsix')).sort().pop();
+  const vsix = currentVsix(ROOT);
   if (!vsix) throw new Error('package first: npm run package');
   codeCli(['--user-data-dir', UD, '--extensions-dir', EXT, '--install-extension', path.join(ROOT, 'dist-vsix', vsix), '--force'], { stdio: 'pipe' });
   if (!copyLocalExtension(EXT, 'james-yu.latex-workshop')) throw new Error('the demo needs LaTeX Workshop installed in your VS Code');
@@ -695,8 +696,8 @@ async function demo(page, lw, rec) {
   await sleep(900);
   await clickOn(annotateButton(page));
   const f = await annotatorFrame(page);
-  await waitFor(() => f.evaluate(() => window.__visualLink.page === 2), 'annotator on page 2', 15000);
-  await caption('Visual Link opens the page you were reading, page 2 only');
+  await waitFor(() => f.evaluate(() => window.__visualCue.page === 2), 'annotator on page 2', 15000);
+  await caption('Visual Cue opens the page you were reading, page 2 only');
   await sleep(2000);
 
   // Zoom (Ctrl+wheel) so the figure and the paragraph under it fill the view:
@@ -704,7 +705,7 @@ async function demo(page, lw, rec) {
   // pick it to land exactly on that view.
   const vp = await f.locator('.viewport').boundingBox();
   const t0 = await f.evaluate(() => {
-    const e = window.__visualLink.editor;
+    const e = window.__visualCue.editor;
     return { z: e.z, tx: e.tx, ty: e.ty };
   });
   const z1 = Math.min(1.75, (vp.height - 12) / 342, (vp.width - 40) / 453.5);
@@ -721,7 +722,7 @@ async function demo(page, lw, rec) {
   await sleep(700);
 
   const tool = (id) => f.locator(`header.toolbar button.tool[data-tool="${id}"]`);
-  const marks = () => f.evaluate(() => window.__visualLink.doc.current().annotations.length);
+  const marks = () => f.evaluate(() => window.__visualCue.doc.current().annotations.length);
   const mark = async (id, from, to, ms, text) => {
     const before = await marks();
     await clickOn(tool(id));
@@ -750,7 +751,7 @@ async function demo(page, lw, rec) {
   await caption('Export for Claude (Ctrl+Enter)');
   await clickOn(f.locator('aside.sidebar button.export'));
   await waitFor(async () => /Saved/.test((await f.locator('.toast').allTextContents()).join(' ')), 'export toast', 20000);
-  await waitFor(async () => /visual-link|\[Image #\d|\[Pasted text/.test((await termLines(page)).join('\n')), 'reference in Claude Code’s prompt', 15000);
+  await waitFor(async () => /visual-cue|\[Image #\d|\[Pasted text/.test((await termLines(page)).join('\n')), 'reference in Claude Code’s prompt', 15000);
   await caption('The marked-up page and its notes are pasted into Claude Code');
   const ed0 = await editorBox();
   await moveTo(ed0.x + ed0.width * 0.5, ed0.y + ed0.height * 0.45, 600); // out of the terminal
@@ -804,7 +805,7 @@ async function demo(page, lw, rec) {
   await scrollViewer(2, 50);
   await caption('The rebuilt page, with all three changes');
   await sleep(5200);
-  await caption('Claude Code in another terminal? Paste the reference or type /vl. Works over Remote-SSH too.');
+  await caption('Claude Code in another terminal? Paste the reference or type /cue. Works over Remote-SSH too.');
   await sleep(3800);
 }
 
