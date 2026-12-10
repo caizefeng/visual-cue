@@ -7,11 +7,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/caizefeng/visual-link.git"
+    "url": "https://github.com/caizefeng/visual-cue.git"
   },
-  "homepage": "https://github.com/caizefeng/visual-link#readme",
+  "homepage": "https://github.com/caizefeng/visual-cue#readme",
   "bugs": {
-    "url": "https://github.com/caizefeng/visual-link/issues"
+    "url": "https://github.com/caizefeng/visual-cue/issues"
   },
   "icon": "media/icon.png",
   "engines": {

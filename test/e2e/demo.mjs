@@ -28,7 +28,7 @@
 // folder and stops, without sending a prompt.
 //
 // The workspace path is visible in the video, so it defaults to a neutral
-// folder: DEMO_WS (C:\vl-demo\paper on Windows).
+// folder: DEMO_WS (C:\cue-demo\paper on Windows).
 // Don't touch the mouse over the window while it records.
 
 import { execFileSync } from 'node:child_process';
@@ -65,7 +65,7 @@ const EXT = path.join(WORK, 'extensions');
 const FRAMES = path.join(WORK, 'frames');
 const CLAUDE_DIR = path.join(WORK, 'claude-config'); // CLAUDE_CONFIG_DIR of the demo's Claude Code
 const EVENTS = path.join(WORK, 'claude-events.txt'); // its Stop hook appends here
-const WS = process.env.DEMO_WS ?? (process.platform === 'win32' ? 'C:\\vl-demo\\paper' : '/tmp/vl-demo/paper');
+const WS = process.env.DEMO_WS ?? (process.platform === 'win32' ? 'C:\\cue-demo\\paper' : '/tmp/cue-demo/paper');
 const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'demo');
 const OUT = path.join(ROOT, 'docs');
 const PORT = 9335;
@@ -218,10 +218,10 @@ function setup(claudeVersion) {
   // Claude Code's own config: model, no prompts in a throwaway folder, the tools on
   // its Bash PATH, a Stop hook that tells the script it is done, no first-run screens.
   fs.mkdirSync(CLAUDE_DIR, { recursive: true });
-  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$VL_DEMO_EVENTS"' }] }] };
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$VC_DEMO_EVENTS"' }] }] };
   if (TOOL_DIRS.length) {
     fs.writeFileSync(ENV_SH, `export PATH="${TOOL_DIRS.map(posixPath).join(':')}:$PATH"\n`);
-    hooks.SessionStart = [{ hooks: [{ type: 'command', command: 'cat "$VL_DEMO_ENV_SH" >> "$CLAUDE_ENV_FILE"' }] }];
+    hooks.SessionStart = [{ hooks: [{ type: 'command', command: 'cat "$VC_DEMO_ENV_SH" >> "$CLAUDE_ENV_FILE"' }] }];
   }
   fs.writeFileSync(
     path.join(CLAUDE_DIR, 'settings.json'),
@@ -277,8 +277,8 @@ function claudeEnv(token) {
     CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: '1',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
-    VL_DEMO_EVENTS: EVENTS.replace(/\\/g, '/'),
-    VL_DEMO_ENV_SH: ENV_SH.replace(/\\/g, '/'),
+    VC_DEMO_EVENTS: EVENTS.replace(/\\/g, '/'),
+    VC_DEMO_ENV_SH: ENV_SH.replace(/\\/g, '/'),
   };
 }
 
@@ -396,10 +396,10 @@ async function setPanelWidth(page, width) {
 
 async function installOverlay(page) {
   await page.evaluate(() => {
-    document.getElementById('vl-demo-overlay')?.remove();
+    document.getElementById('cue-demo-overlay')?.remove();
     const NS = 'http://www.w3.org/2000/svg';
     const root = document.createElement('div');
-    root.id = 'vl-demo-overlay';
+    root.id = 'cue-demo-overlay';
     Object.assign(root.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483647' });
 
     const ring = document.createElement('div');

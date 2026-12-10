@@ -38,11 +38,12 @@ npm run test:unit      # esbuild --tests → node --test out-test/*.test.js
 node test/webview/run.mjs all             # UI scenarios: image restore pdf single blank paste sidebar sidebarPdf editing tools restorePdf restoreLate (+ layout alone) → test-results/webview/
 npm run package        # production build + vsce → dist-vsix/visual-cue-<ver>.vsix
 node test/e2e/vscode.mjs [--keep]         # isolated real VS Code (needs package first; copies local LaTeX Workshop if installed)
-VL_REMOTE_HOST=host VL_REMOTE_DIR=/abs/scratch node test/e2e/remote.mjs [--keep]   # Remote-SSH E2E
+VC_REMOTE_HOST=host VC_REMOTE_DIR=/abs/scratch node test/e2e/remote.mjs [--keep]   # Remote-SSH E2E
 node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-record docs/demo.gif + demo.mp4 (ffmpeg, local LW, logged-in claude, .tools/tinytex + demo-py)
 ```
-- Repo: https://github.com/caizefeng/visual-link (public). `MEMORY.md` is gitignored (a local task log with the developer's cluster details); keep cluster paths, hosts and paper names out of committed files and fixtures.
-- Name: **Visual Cue** (`caizefeng18.visual-cue`) from 0.2.0. It was Visual Link before, and the repo keeps that name for now.
+- Repo: https://github.com/caizefeng/visual-cue (public). `MEMORY.md` is gitignored (a local task log with the developer's cluster details); keep cluster paths, hosts and paper names out of committed files and fixtures.
+- Name: **Visual Cue** (`caizefeng18.visual-cue`) from 0.2.0. It was Visual Link before.
+  - The repo was `caizefeng/visual-link` until 2026-12-09. GitHub redirects the old URLs (web, git, API, raw files) as long as no new repo takes that name. The 0.2.0 Marketplace page loads `docs/demo.gif` through such a redirect (`…/visual-link/raw/HEAD/…`).
   - 0.1.2 and earlier were VSIX-only, as `visual-link.visual-link`.
   - 0.1.3 (`caizefeng18.visual-link`) was rejected by the Marketplace's spam filter ("Your extension has suspicious content"), so it is GitHub-only.
   - VS Code keeps state per extension ID, so saved sessions don't carry over between IDs.
@@ -52,9 +53,10 @@ node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-r
   - Publish a GitHub release `vX.Y.Z` at that commit. There is no `gh` here: use the REST API with the Git Credential Manager token (`git credential fill`, never printed).
   - `publish.yml` runs on ubuntu: tag = version check, typecheck, unit tests, package. It attaches the VSIX to the release (don't upload one by hand), then runs `vsce publish --oidc --skip-duplicate`.
   - A manual run (workflow_dispatch) only builds and tests. A GitHub pre-release gets the VSIX but isn't published to the Marketplace.
-  - Marketplace auth is Trusted Publishing: the publisher's policy names owner `caizefeng`, repo `visual-link`, workflow `publish.yml` and no environment. Renaming the file or the repo breaks publishing until the policy is updated.
+  - Marketplace auth is Trusted Publishing: the publisher's policy names owner `caizefeng`, repo `visual-cue`, workflow `publish.yml` and no environment. Renaming the file or the repo breaks publishing until the policy is updated (publisher page → Trusted Publishing; only the user can).
+  - A 503 from the OIDC token exchange is a Marketplace outage: rerun the failed jobs (`POST …/actions/runs/<id>/rerun-failed-jobs`).
   - The spam filter rejects at upload with no reason given. Only support (VSMarketplace@microsoft.com) can say why. Words that trip it in names and descriptions, from public reports: "LINK" (2022 warez spam), "free", blocked URL shorteners.
-- Demo recorder: the window is forced to 1x (`--force-device-scale-factor=1`) and sized to 1360x850 with Win32 `MoveWindow`; cursor and captions are DOM overlays in the workbench; frames come from CDP `Page.startScreencast` (it includes webview iframes). The take fails if the window changes size (someone clicked or maximized it). The workspace path shows in the video, so it defaults to `C:\vl-demo\paper`.
+- Demo recorder: the window is forced to 1x (`--force-device-scale-factor=1`) and sized to 1360x850 with Win32 `MoveWindow`; cursor and captions are DOM overlays in the workbench; frames come from CDP `Page.startScreencast` (it includes webview iframes). The take fails if the window changes size (someone clicked or maximized it). The workspace path shows in the video, so it defaults to `C:\cue-demo\paper`.
 - Demo recorder, Claude Code part: real `claude` runs in the demo's VS Code terminal (panel on the right, 660 px) and makes the edits.
   - encode() fast-forwards Claude's thinking and processing time between the `fastStart` and `fastEnd` marks in frames.json.
   - Timing comes from the session transcript (`WORK/claude-session.jsonl`; its wall-clock timestamps match the frame times). Each tool call, result or reply gets real time: `HOLD_DIFF` 3 s for Edit/Write diffs, `HOLD_LINE` 0.8 s for other tool lines, 1.2–4 s for text.
@@ -63,14 +65,14 @@ node test/e2e/demo.mjs [--check] [--keep] [--no-encode | --encode-only]   # re-r
   - The demo project's `CLAUDE.md` gives the build commands and asks for Edit-tool changes. Without that, Claude may apply everything in one Python script, and the video shows no diffs. No demo file may describe the figure's flaws: Claude must learn them from the marks. An earlier `make_figure.py` docstring did, and Claude deleted it on camera.
   - Mode: `defaultMode: 'acceptEdits'` (footer "accept edits on"). `autoModeOptInDismissed` is pre-seeded, and `startClaude` also presses Esc on the "Make auto mode your default?" dialog. Ready = an empty `❯` input line, stable for 2 s.
   - Isolated: `CLAUDE_CONFIG_DIR` in the work folder, auth via `CLAUDE_CODE_OAUTH_TOKEN` = the current access token from `~/.claude/.credentials.json` (needs ≥ 25 min left). Never copy the credentials file: a second instance refreshing would rotate the refresh token and log out the real one. The header then shows "Opus 5.5 · Claude API", no account name.
-  - Pre-seeded `.claude.json` (`hasCompletedOnboarding`, `hasSeenAutoDefaultNotice`, `lastClawdEntranceVersion`, project trust) → no first-run screens; `settings.json` allows Bash/Edit/Write and has a Stop hook (`echo stop >> "$VL_DEMO_EVENTS"`, runs in Git Bash) that ends the wait.
+  - Pre-seeded `.claude.json` (`hasCompletedOnboarding`, `hasSeenAutoDefaultNotice`, `lastClawdEntranceVersion`, project trust) → no first-run screens; `settings.json` allows Bash/Edit/Write and has a Stop hook (`echo stop >> "$VC_DEMO_EVENTS"`, runs in Git Bash) that ends the wait.
   - On Windows, Claude Code's Bash tool starts from the registry PATH (+ `~/.bashrc`), not the PATH it inherits: a SessionStart hook appends `export PATH="<.tools dirs>:$PATH"` to `$CLAUDE_ENV_FILE` (sourced before each command). Without it the take's Claude finds no python/pdflatex.
   - `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1`, or Claude Code installs its extension into the real VS Code via `code`. Also off: claude.ai MCP servers, auto memory, feedback survey, nonessential traffic.
   - The terminal is `powershell -NoProfile` (the user's profile runs `conda init`: "(base)" prompt, conda Python first on PATH) and dot-sources VS Code's `shellIntegration.ps1` itself, so Visual Cue still sees `claude` running.
   - `--check` stops after starting Claude Code and saves `preroll.png`/`preroll.txt` (no prompt, no tokens).
 - Quick Open can't find exports: `.visual-cue/.gitignore` (`*`) hides them from search. Open them from the Explorer ("Reveal Output Folder").
 - Fresh VS Code profiles show an empty secondary side bar (Ctrl+Alt+B hides it) and, with LW installed, ask which PDF editor to use (`workbench.editorAssociations` `*.pdf` → `latex-workshop-pdf-hook`).
-- In Git Bash, `/abs/...` env values get rewritten to Windows paths: `export MSYS2_ENV_CONV_EXCL=VL_REMOTE_DIR`.
+- In Git Bash, `/abs/...` env values get rewritten to Windows paths: `export MSYS2_ENV_CONV_EXCL=VC_REMOTE_DIR`.
 - Launch remote windows with `--folder-uri=<uri>` as one argument (as two, Code.exe exits immediately on Windows).
 - E2E windows pop up on the desktop and exports use the system clipboard (the scripts restore its text afterwards). Never run two E2E/harness runs at once: they share the clipboard.
 - "Install in SSH" zips a local-only extension into `<user-data>/CachedExtensionVSIXs` and fails with ENOENT if that folder is missing. It always exists in a used profile, but not in a fresh test profile; remote.mjs creates it.
@@ -130,13 +132,13 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
   - Earlier run, before the claudeOrActive change: paste into a remote terminal running `claude`.
 - v0.1.1 page in view, E2E-verified locally and over Remote-SSH (LW 10.20.1 in the test server):
   - LW editor at the top → page 1; scrolled → that page only (new panel and open panel); LW "View LaTeX PDF" tab in a half-width split → right page.
-  - On a copy of a real 35-page A4 paper (`VL_REMOTE_PAPER`): auto zoom at page 12 → p12; page-width at page 8 → p8. The model reproduces LW's scrollTop exactly (11 × 1098 px).
+  - On a copy of a real 35-page A4 paper (`VC_REMOTE_PAPER`): auto zoom at page 12 → p12; page-width at page 8 → p8. The model reproduces LW's scrollTop exactly (11 × 1098 px).
   - Not yet verified in a real (non-test) window.
-- README demo (`docs/demo.gif`, `docs/demo.mp4`) recorded with `test/e2e/demo.mjs` from v0.1.1. It runs 68 s; Claude's 24 s session is shown in 14 s, with idle time fast-forwarded. The README shows the GIF without a caption and no longer links the MP4. Flow:
-  - Marks on p. 2 of the LW viewer → Export pastes `@png @md` into Claude Code (2.1.339, Opus 5.5) in a VS Code terminal.
+- README demo (`docs/demo.gif`, `docs/demo.mp4`) recorded with `test/e2e/demo.mjs`, last on 2026-12-09 with 0.2.0 (all names Visual Cue; first take from v0.1.1). It runs 65 s; Claude's 19 s session is shown in 10 s, with idle time fast-forwarded. The README shows the GIF without a caption and no longer links the MP4. Flow:
+  - Marks on p. 2 of the LW viewer → Export pastes `@png @md` into Claude Code (2.1.341, Opus 5.5) in a VS Code terminal.
   - Claude edits `make_figure.py` and `paper.tex` with diffs on screen and rebuilds; LW reloads the PDF.
 - Verified in the demo sessions (Claude Code 2.1.339, Windows): `@….md` is attached as a file, `@….png` is **not** attached. Claude opened the PNG with its Read tool as its first step. The notes always list the PNG paths, so this works; keep them there.
 - v0.1.2 (2026-12-09): fixes to the Marks list, focus, undo, restore, the toolbar and saves (see CHANGELOG). The harness scenarios `sidebar`, `sidebarPdf`, `editing`, `tools`, `restorePdf` and `restoreLate` cover them with real clicks, and `paste` checks that saves send the screenshot once. `vscode.mjs` step [2a] checks the ×, Ctrl+Z and a Move cancelled by Ctrl+Z in a real VS Code webview, where VS Code's undo echo shows up. All pass: 28 unit tests, 12 harness scenarios plus `layout`, 39 E2E checks (VS Code 1.149, LW 10.20.1). Remote-SSH E2E not re-run for 0.1.2.
 - v0.1.3 (2026-12-09): new publisher plus `publish.yml`. CI built, tested and attached the VSIX, and the OIDC sign-in worked, but the Marketplace rejected the upload as "suspicious content". GitHub-only.
-- v0.2.0 (2026-12-09): renamed to Visual Cue (ID, commands, settings, `.visual-cue/`, `~/.visual-cue/latest.md`, `/cue`) to get past that filter, with compatibility for the old names (see Name above). The demo GIF predates the rename: two captions say "Visual Link" and "/vl", and the pasted paths show `.visual-link/`. `demo.mjs` (already renamed) can re-record it; that runs Claude Code on the user's account.
+- v0.2.0 (2026-12-09): renamed to Visual Cue (ID, commands, settings, `.visual-cue/`, `~/.visual-cue/latest.md`, `/cue`) to get past that filter, with compatibility for the old names (see Name above). The same day the repo became `caizefeng/visual-cue` and the demo was re-recorded (no old names left in it). The Trusted Publishing policy still has to be switched to the new repo name by the user before the next release.
 - Not supported: annotating inside other extensions' webviews directly (we open our own panel); Office docs (use screenshot → "Annotate Image from Clipboard").

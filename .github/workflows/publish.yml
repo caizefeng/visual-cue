@@ -1,7 +1,8 @@
 # Publishing a GitHub release vX.Y.Z builds the extension from that tag, attaches
 # visual-cue-X.Y.Z.vsix to the release and publishes it to the VS Code Marketplace.
 # Marketplace sign-in is Trusted Publishing (OIDC): publisher caizefeng18 has a policy
-# for this repository and this file name, so renaming the file breaks publishing.
+# for this repository and this file name, so renaming either breaks publishing until
+# the policy is updated.
 # Running it by hand (Actions → Publish → Run workflow) only builds and tests.
 name: Publish
 

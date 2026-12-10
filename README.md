@@ -23,7 +23,7 @@ The extension must run where your files are: SyncTeX and the `.tex` → PDF look
 
 VS Code keeps it up to date, on each SSH host too: a host's copy is updated while a window is connected to it. By default an update installs 12 hours after a release; set `extensions.autoUpdateDelay` to `0` to get it right away.
 
-Every release's `.vsix` is also on the [Releases](https://github.com/caizefeng/visual-link/releases) page, for machines that can't reach the Marketplace (Extensions view → `…` menu → **Install from VSIX…**).
+Every release's `.vsix` is also on the [Releases](https://github.com/caizefeng/visual-cue/releases) page, for machines that can't reach the Marketplace (Extensions view → `…` menu → **Install from VSIX…**).
 
 ### Coming from Visual Link
 
@@ -145,11 +145,11 @@ npm run test:unit    # notes builder, SyncTeX parser, path helpers
 node test/webview/run.mjs all   # drives the annotator UI in Edge/Chrome, writes test-results/webview/
 npm run package      # dist-vsix/visual-cue-<version>.vsix
 node test/e2e/vscode.mjs        # real VS Code (isolated profile): buttons, export, SyncTeX, terminal
-VL_REMOTE_HOST=myhost VL_REMOTE_DIR=/scratch/me/vl-e2e node test/e2e/remote.mjs   # same over Remote-SSH
+VC_REMOTE_HOST=myhost VC_REMOTE_DIR=/scratch/me/cue-e2e node test/e2e/remote.mjs   # same over Remote-SSH
 node test/e2e/demo.mjs          # re-record docs/demo.gif + docs/demo.mp4 (needs ffmpeg, LaTeX Workshop, a logged-in Claude Code, pdflatex and matplotlib)
 ```
 
-The E2E tests use separate user-data and extensions folders; the remote test installs its own VS Code server under `VL_REMOTE_DIR` (`remote.SSH.serverInstallPath`), so neither touches your normal setup.
+The E2E tests use separate user-data and extensions folders; the remote test installs its own VS Code server under `VC_REMOTE_DIR` (`remote.SSH.serverInstallPath`), so neither touches your normal setup.
 
 Install a build with **Install from VSIX…** in the Extensions view, or with `code --install-extension dist-vsix/visual-cue-<version>.vsix` from a local shell.
 

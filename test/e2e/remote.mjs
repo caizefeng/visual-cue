@@ -10,9 +10,9 @@
 // LaTeX Workshop is installed into the test server from the marketplace (the
 // host needs internet access) for the "page in view" checks.
 //
-//   VL_REMOTE_HOST=myhost VL_REMOTE_DIR=/scratch/me/vl-e2e node test/e2e/remote.mjs [--keep]
+//   VC_REMOTE_HOST=myhost VC_REMOTE_DIR=/scratch/me/cue-e2e node test/e2e/remote.mjs [--keep]
 //
-// VL_REMOTE_PAPER=/abs/path/paper.pdf (on the host) also runs the page checks on a
+// VC_REMOTE_PAPER=/abs/path/paper.pdf (on the host) also runs the page checks on a
 // copy of a real paper.
 
 import { execFileSync } from 'node:child_process';
@@ -50,10 +50,10 @@ import {
 } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const HOST = process.env.VL_REMOTE_HOST;
-const RDIR = process.env.VL_REMOTE_DIR;
+const HOST = process.env.VC_REMOTE_HOST;
+const RDIR = process.env.VC_REMOTE_DIR;
 if (!HOST || !RDIR || !RDIR.startsWith('/')) {
-  console.error('Set VL_REMOTE_HOST (ssh config host) and VL_REMOTE_DIR (absolute scratch folder on that host).');
+  console.error('Set VC_REMOTE_HOST (ssh config host) and VC_REMOTE_DIR (absolute scratch folder on that host).');
   process.exit(2);
 }
 const keep = process.argv.includes('--keep');
@@ -65,7 +65,7 @@ const EXT = path.join(WORK, 'extensions');
 const PORT = 9334;
 const FIXTURE_PREFIX = '/work/paper/./';
 const LATEST = `${RDIR}/home/.visual-cue/latest.md`; // instead of ~/.visual-cue/latest.md
-const PAPER = process.env.VL_REMOTE_PAPER; // optional: a real multi-page PDF on the host (copied, read only)
+const PAPER = process.env.VC_REMOTE_PAPER; // optional: a real multi-page PDF on the host (copied, read only)
 const LW_ID = 'james-yu.latex-workshop';
 
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
