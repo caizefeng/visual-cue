@@ -2,7 +2,7 @@
   "name": "visual-cue",
   "displayName": "Visual Cue: Sketch & Annotate for Claude Code",
   "description": "Draw arrows, boxes, pen strokes and comment boxes on images, PDF pages (including the LaTeX Workshop viewer) or a blank canvas, then hand the annotated PNG plus structured notes to Claude Code by path. Works over Remote-SSH.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "caizefeng18",
   "license": "MIT",
   "repository": {

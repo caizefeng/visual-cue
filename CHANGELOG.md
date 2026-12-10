@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 — 2026-12-09
+
+No changes to how the extension works.
+
+- Code that was only needed to upgrade from 0.1.x is removed.
+- The README and this changelog are tidied up.
+
 ## 0.2.1 — 2026-12-09
 
 No changes to the extension itself.

@@ -151,7 +151,7 @@ outputDirectory, insertIntoTerminal (claude/claudeOrActive/never; old booleans a
 - v0.1.3 (2026-12-09): new publisher plus `publish.yml`. CI built, tested and attached the VSIX, and the OIDC sign-in worked, but the Marketplace rejected the upload as "suspicious content". GitHub-only.
 - v0.2.0 (2026-12-09): renamed to Visual Cue (ID, commands, settings, `.visual-cue/`, `~/.visual-cue/latest.md`, `/cue`) to get past that filter. The same day the repo became `caizefeng/visual-cue` and the demo was re-recorded.
 - v0.2.1 (2026-12-09): no extension changes. New repo links, re-recorded demo, test fixture caption "Visual Cue" (rebuilt PDF + SyncTeX + reference), the first name gone from test files. The user had switched the Trusted Publishing policy to `visual-cue` first. On the rebuilt fixture: unit tests 28/28, harness 12/12 scenarios (126 checks), and after VS Code updated to 1.150.0, all 40 E2E checks (0.2.1 VSIX, LW 10.20.1). The demo recorder's `--check` also passes on 1.150 (only the paper's CLAUDE.md loads; header `~\…\visual-cue-demo\paper`). Remote-SSH E2E not re-run.
-- After 0.2.1 (2026-12-09, not released yet): every trace of the first name removed, at the user's request.
+- v0.2.2 (2026-12-09): every trace of the first name removed, at the user's request. They chose to keep the older GitHub releases (titles, notes, `.vsix` names) and the git history as they are.
   - Code: the old-settings fallback (`config.ts` is now just the `visualCue` configuration) and `claude.ts`'s removal of the old skill.
   - Tests: their E2E checks are gone, so the E2E now has 39 checks.
   - Docs: the README's upgrade notes, and the CHANGELOG mentions (older entries now use the current names).
