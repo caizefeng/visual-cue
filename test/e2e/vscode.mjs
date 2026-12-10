@@ -57,7 +57,6 @@ const WS = path.join(WORK, 'workspace');
 const PORT = 9333;
 const LATEST = path.join(WORK, 'home', '.visual-cue', 'latest.md');
 const CLAUDE_DIR = path.join(WORK, 'claude-config'); // CLAUDE_CONFIG_DIR of the test instance
-const OLD_SKILL = path.join(CLAUDE_DIR, 'skills', 'vl', 'SKILL.md');
 const FIXTURE_PREFIX = '/work/paper/./'; // SyncTeX input prefix in the fixture
 
 function setup() {
@@ -71,9 +70,6 @@ function setup() {
   for (const f of ['test.tex', 'test.pdf']) fs.copyFileSync(path.join(fx, f), path.join(WS, f));
   fs.copyFileSync(path.join(fx, 'figures', 'mock_fig.png'), path.join(WS, 'figures', 'mock_fig.png'));
   fs.writeFileSync(path.join(WS, 'CLAUDE.md'), '# test project\n');
-  // The /vl skill an earlier version (Visual Link) wrote: adding /cue replaces it.
-  fs.mkdirSync(path.dirname(OLD_SKILL), { recursive: true });
-  fs.writeFileSync(OLD_SKILL, '---\nname: vl\n---\n<!-- Written by Visual Link: "Add /vl Skill to Claude Code". -->\n');
   // Point the fixture's SyncTeX inputs at this copy.
   const sync = zlib.gunzipSync(fs.readFileSync(path.join(fx, 'test.synctex.gz'))).toString('utf8');
   fs.writeFileSync(path.join(WS, 'test.synctex.gz'), zlib.gzipSync(sync.split(FIXTURE_PREFIX).join(WS.replace(/\\/g, '/') + '/./')));
@@ -99,7 +95,7 @@ function setup() {
         'latex-workshop.latex.autoBuild.run': 'never',
         'latex-workshop.message.update.show': false,
         'visualCue.retentionDays': 0,
-        'visualLink.latestFile': LATEST, // the pre-0.2.0 name of the setting still applies
+        'visualCue.latestFile': LATEST,
         'window.dialogStyle': 'custom',
       },
       null,
@@ -406,7 +402,6 @@ try {
   const skillPath = path.join(CLAUDE_DIR, 'skills', 'cue', 'SKILL.md');
   const skill = await waitFor(() => fs.existsSync(skillPath) && fs.readFileSync(skillPath, 'utf8'), 'SKILL.md', 15000).catch(() => '');
   check(/^name: cue$/m.test(skill) && skill.includes(LATEST.replace(/\\/g, '/')) && skill.includes('$ARGUMENTS'), '/cue skill written to the Claude config folder, pointing at latest.md');
-  check(!fs.existsSync(OLD_SKILL) && !fs.existsSync(path.dirname(OLD_SKILL)), 'the old /vl skill from Visual Link removed');
   await sleep(1000);
   const tab5 = await page.locator('.editor-group-container.active .tab.active').first().getAttribute('aria-label').catch(() => '');
   check(/SKILL\.md/.test(tab5 ?? ''), `SKILL.md opened for review (${tab5})`);

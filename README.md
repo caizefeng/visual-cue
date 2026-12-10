@@ -25,15 +25,6 @@ VS Code keeps it up to date, on each SSH host too: a host's copy is updated whil
 
 Every release's `.vsix` is also on the [Releases](https://github.com/caizefeng/visual-cue/releases) page, for machines that can't reach the Marketplace (Extensions view → `…` menu → **Install from VSIX…**).
 
-### Coming from Visual Link
-
-Until 0.1.3 this extension was called Visual Link and was installed from `.vsix` files.
-- Uninstall Visual Link first, locally and on each SSH host. Its extension ID is different, so VS Code would run both.
-- Settings you set under the old names (`visualLink.*`) still apply until you set the `visualCue.*` ones.
-- New exports go to `.visual-cue/`. You can delete old `.visual-link/` folders.
-- The Claude Code skill is now `/cue`. **Add /cue Skill to Claude Code** removes the old `/vl` skill.
-- Annotation sessions saved for Restore don't carry over: VS Code keeps them per extension ID.
-
 ## Opening the annotator
 
 | From | How |
