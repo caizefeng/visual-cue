@@ -436,7 +436,7 @@ try {
     .waitFor({ state: 'visible', timeout: 15000 })
     .then(() => dialog.innerText())
     .catch(() => '');
-  await shot(page, 'vl_dialog_remote');
+  await shot(page, 'cue_dialog_remote');
   if (dialogText) await page.keyboard.press('Escape');
   await sleep(1000);
   log('   dialog:', dialogText.replace(/\s+/g, ' ').slice(0, 200));

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-09
+
+No changes to the extension itself.
+
+- The GitHub repository is now [caizefeng/visual-cue](https://github.com/caizefeng/visual-cue). Links to the old address keep working.
+- The demo in the README is re-recorded under the new name.
+
 ## 0.2.0 — 2026-12-09
 
 Visual Link is now **Visual Cue**. It is on the VS Code Marketplace as `caizefeng18.visual-cue`, so VS Code keeps it up to date, on Remote-SSH hosts too.
@@ -61,7 +68,7 @@ Saving:
 
 ## 0.1.1 — 2026-12-07
 
-- Annotating a PDF from LaTeX Workshop's viewer, or from a `.tex` line, opens only the page you were looking at, and only that page is exported. LaTeX Workshop doesn't report a page number, so Visual Link works it out from the viewer's zoom and scroll position. If the guess is wrong, type the page number in the toolbar. From the Explorer, the annotator shows all pages with thumbnails, as before.
+- Annotating a PDF from LaTeX Workshop's viewer, or from a `.tex` line, opens only the page you were looking at, and only that page is exported. LaTeX Workshop doesn't report a page number, so the extension works it out from the viewer's zoom and scroll position. If the guess is wrong, type the page number in the toolbar. From the Explorer, the annotator shows all pages with thumbnails, as before.
 - The annotator's tab shows the page: `✎ paper.pdf · p. 12`.
 - Lines are thin (S) by default. Line width, highlighter width and text size are now set separately; the highlighter and text stay at M.
 
@@ -74,7 +81,7 @@ First release.
 - Export writes an annotated PNG per page (with a numbered legend), optional clean copy and full-resolution detail crops, and a Markdown notes file that describes every mark in words and coordinates.
 - For LaTeX-compiled PDFs with SyncTeX, each mark is mapped to its `.tex` file and line, and boxes around figures to the `\includegraphics` file.
 - The export reference (`@`-mentions) is copied to the clipboard and pasted into a VS Code terminal running `claude` (detected via shell integration or its name). Other terminals are left alone. Without a `claude` terminal in VS Code (Claude Code in MobaXterm, tmux…), paths are absolute and symlink-resolved.
-- `/vl` Claude Code skill (command **Add /vl Skill to Claude Code**): every export writes `~/.visual-link/latest.md`, and `/vl` in any Claude Code session on that host opens the latest export.
+- `/vl` Claude Code skill (command **Add /vl Skill to Claude Code**): every export writes `~/.visual-link/latest.md`, and `/vl` in any Claude Code session on that host opens the latest export. Since 0.2.0 it is `/cue`, reading `~/.visual-cue/latest.md`.
 - Runs where the files are (`extensionKind: workspace`): in Remote-SSH windows install it with **Install in SSH: ‹host›**.
 - Toolbar button on images, PDFs and the LaTeX Workshop PDF viewer; "Annotate compiled PDF page at cursor" from a `.tex` file.
 - Works over Remote-SSH: files are read and written on the remote machine; the drawing UI runs locally.

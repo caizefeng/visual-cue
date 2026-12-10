@@ -80,7 +80,7 @@ export function restoreClipboard(text) {
   if (process.platform !== 'win32' || text === undefined) return;
   const value = text.replace(/\r?\n$/, '');
   if (!value) return;
-  const tmp = path.join(os.tmpdir(), `vl-clip-${process.pid}.txt`);
+  const tmp = path.join(os.tmpdir(), `cue-clip-${process.pid}.txt`);
   try {
     fs.writeFileSync(tmp, value, 'utf8');
     execFileSync('powershell.exe', ['-NoProfile', '-Command', `Set-Clipboard -Value (Get-Content -LiteralPath '${tmp.replace(/'/g, "''")}' -Raw -Encoding UTF8)`], { timeout: 15000 });

@@ -401,7 +401,7 @@ try {
   await shot(page, 'external_terminal_export');
   await clickNotificationButton(page, 'Add /cue Skill');
   await sleep(800);
-  await shot(page, 'vl_skill_dialog');
+  await shot(page, 'cue_skill_dialog');
   await clickDialogButton(page, 'Add');
   const skillPath = path.join(CLAUDE_DIR, 'skills', 'cue', 'SKILL.md');
   const skill = await waitFor(() => fs.existsSync(skillPath) && fs.readFileSync(skillPath, 'utf8'), 'SKILL.md', 15000).catch(() => '');
@@ -410,7 +410,7 @@ try {
   await sleep(1000);
   const tab5 = await page.locator('.editor-group-container.active .tab.active').first().getAttribute('aria-label').catch(() => '');
   check(/SKILL\.md/.test(tab5 ?? ''), `SKILL.md opened for review (${tab5})`);
-  await shot(page, 'vl_skill_written');
+  await shot(page, 'cue_skill_written');
   // with the skill installed, the export message mentions /cue
   await quickOpen(page, 'mock_fig.png');
   await sleep(800);

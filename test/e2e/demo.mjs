@@ -27,8 +27,12 @@
 // --check starts Claude Code, saves preroll.png and preroll.txt in the work
 // folder and stops, without sending a prompt.
 //
-// The workspace path is visible in the video, so it defaults to a neutral
-// folder: DEMO_WS (C:\cue-demo\paper on Windows).
+// The demo paper is copied to <work folder>\paper (DEMO_WS to change it; its path shows
+// in Claude Code's header). Never a folder at the root of a drive. Under the home folder,
+// Claude Code also loads the CLAUDE.md files of the folders above, ~/.claude/CLAUDE.md
+// among them (as a project file, despite CLAUDE_CONFIG_DIR): the take's settings exclude
+// them (claudeMdExcludes). Before VS Code starts, `claude -p "/context all"` (a local
+// command, no prompt to the model) must list the paper's CLAUDE.md and nothing else.
 // Don't touch the mouse over the window while it records.
 
 import { execFileSync } from 'node:child_process';
@@ -65,7 +69,7 @@ const EXT = path.join(WORK, 'extensions');
 const FRAMES = path.join(WORK, 'frames');
 const CLAUDE_DIR = path.join(WORK, 'claude-config'); // CLAUDE_CONFIG_DIR of the demo's Claude Code
 const EVENTS = path.join(WORK, 'claude-events.txt'); // its Stop hook appends here
-const WS = process.env.DEMO_WS ?? (process.platform === 'win32' ? 'C:\\cue-demo\\paper' : '/tmp/cue-demo/paper');
+const WS = process.env.DEMO_WS ?? path.join(WORK, 'paper');
 const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'demo');
 const OUT = path.join(ROOT, 'docs');
 const PORT = 9335;
@@ -234,6 +238,7 @@ function setup(claudeVersion) {
         permissions: { allow: ['Bash', 'PowerShell', 'Edit', 'Write'], defaultMode: 'acceptEdits' },
         hooks,
         spinnerTipsEnabled: false,
+        claudeMdExcludes: claudeMdExcludes(),
       },
       null,
       1,
@@ -264,6 +269,55 @@ function setup(claudeVersion) {
   if (!copyLocalExtension(EXT, 'james-yu.latex-workshop')) throw new Error('the demo needs LaTeX Workshop installed in your VS Code');
 }
 
+/** Instruction files the take's Claude Code must not load: CLAUDE.md files in the folders above
+ *  the demo paper, which under the home folder include ~/.claude/CLAUDE.md, the developer's own.
+ *  Patterns are globs on absolute paths, with / and both drive-letter cases. */
+function claudeMdExcludes() {
+  const glob = (p) => p.replace(/\\/g, '/').replace(/[()[\]{}!*?+@]/g, '\\$&');
+  const out = new Set(['**/.claude/CLAUDE.md', '**/.claude/rules/**']);
+  for (let dir = path.dirname(WS); ; dir = path.dirname(dir)) {
+    const base = glob(dir).replace(/\/$/, '');
+    const forms = /^[A-Za-z]:/.test(base) ? [base[0].toUpperCase() + base.slice(1), base[0].toLowerCase() + base.slice(1)] : [base];
+    for (const b of forms) for (const f of ['CLAUDE.md', 'CLAUDE.local.md']) out.add(`${b}/${f}`);
+    if (path.dirname(dir) === dir) break;
+  }
+  return [...out];
+}
+
+/** The instruction files Claude Code loads in the demo paper with the take's settings, from
+ *  `claude -p "/context all"` (a local command: no prompt goes to the model). Throws unless the
+ *  paper's own CLAUDE.md is the only one. It runs on a copy of the config folder, so the take's
+ *  gets no extra session (encode() reads the take's transcript from there). */
+function checkInstructionFiles(token) {
+  const dir = path.join(WORK, 'claude-preflight');
+  fs.cpSync(CLAUDE_DIR, dir, { recursive: true });
+  let out;
+  try {
+    out = execFileSync('claude', ['-p', '/context all'], {
+      cwd: WS,
+      env: { ...process.env, ...claudeEnv(token), CLAUDE_CONFIG_DIR: dir },
+      stdio: 'pipe',
+      timeout: 120000,
+    }).toString();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  }
+  // rows of the "Memory files" table: | Project | C:\…\paper\CLAUDE.md | 24 |
+  const files = out
+    .split('\n')
+    .filter((l) => l.trim().startsWith('|'))
+    .map((l) => l.split('|').map((c) => c.trim()).find((c) => /CLAUDE(\.local)?\.md$|[\\/]rules[\\/]/i.test(c)))
+    .filter(Boolean);
+  const inPaper = (f) => {
+    const rel = path.relative(WS, f);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  log(`instruction files: ${files.join(', ') || 'none'}`);
+  const foreign = files.filter((f) => !inPaper(f));
+  if (foreign.length) throw new Error(`Claude Code would load instruction files from outside the demo paper: ${foreign.join(', ')}`);
+  if (!files.some((f) => inPaper(f) && path.basename(f) === 'CLAUDE.md')) throw new Error("Claude Code doesn't load the demo paper's CLAUDE.md");
+}
+
 /** Environment of the demo's VS Code, inherited by its terminal and the Claude Code in it. */
 function claudeEnv(token) {
   return {
@@ -287,19 +341,19 @@ function moveWindow(pid, outerW, outerH) {
   const ps = `$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
-public static class VlDemoWin {
+public static class CueDemoWin {
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 }
 "@
-[VlDemoWin]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
+[CueDemoWin]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
 $hwnd = (Get-Process -Id ${pid}).MainWindowHandle
 if ($hwnd -eq [IntPtr]::Zero) { throw 'no window yet' }
-[VlDemoWin]::ShowWindow($hwnd, 9) | Out-Null
-[VlDemoWin]::MoveWindow($hwnd, 80, 60, ${outerW}, ${outerH}, $true) | Out-Null
-[VlDemoWin]::SetForegroundWindow($hwnd) | Out-Null`;
+[CueDemoWin]::ShowWindow($hwnd, 9) | Out-Null
+[CueDemoWin]::MoveWindow($hwnd, 80, 60, ${outerW}, ${outerH}, $true) | Out-Null
+[CueDemoWin]::SetForegroundWindow($hwnd) | Out-Null`;
   execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { timeout: 30000, stdio: 'pipe' });
 }
 
@@ -819,6 +873,7 @@ if (args.has('--encode-only')) {
 const claudeVersion = checkTools();
 const token = claudeToken();
 setup(claudeVersion);
+checkInstructionFiles(token);
 const savedClipboard = saveClipboard();
 const proc = launchCode(
   [WS, '--user-data-dir', UD, '--extensions-dir', EXT, '--force-device-scale-factor=1', '--disable-features=CalculateNativeWinOcclusion'],
