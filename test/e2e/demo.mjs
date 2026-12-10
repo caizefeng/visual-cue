@@ -33,6 +33,10 @@
 // among them (as a project file, despite CLAUDE_CONFIG_DIR): the take's settings exclude
 // them (claudeMdExcludes). Before VS Code starts, `claude -p "/context all"` (a local
 // command, no prompt to the model) must list the paper's CLAUDE.md and nothing else.
+// Paths under the home folder show the username. Claude Code's header shortens the home
+// folder to ~, but shell commands and Claude's replies show as written: the paper's
+// CLAUDE.md asks for relative paths, and a take whose commands or replies contain the
+// home folder fails (its frames are kept; --encode-only encodes them anyway).
 // Don't touch the mouse over the window while it records.
 
 import { execFileSync } from 'node:child_process';
@@ -175,6 +179,7 @@ function setup(claudeVersion) {
       '- `.visual-cue/` holds my annotated pages: read the `.md` notes and look at the `.png` before editing.',
       '  Numbered marks in the image match the numbered notes.',
       '- Change files with the Edit tool (not scripts), so I can follow each diff.',
+      '- The shell starts in this folder: run commands with relative paths, without `cd`.',
       '',
     ].join('\n'),
   );
@@ -324,6 +329,24 @@ function checkInstructionFiles(token) {
   const foreign = files.filter((f) => !inPaper(f));
   if (foreign.length) throw new Error(`Claude Code would load instruction files from outside the demo paper: ${foreign.join(', ')}`);
   if (!files.some((f) => inPaper(f) && path.basename(f) === 'CLAUDE.md')) throw new Error("Claude Code doesn't load the demo paper's CLAUDE.md");
+}
+
+/** The shell commands and replies in Claude Code's transcript that contain the home folder (any
+ *  slash style or case). Claude Code shows them as written; its file tools show relative paths. */
+function homeShown(transcript) {
+  const home = os.homedir();
+  const forms = [home, home.replace(/\\/g, '/'), `/${home[0]}${home.slice(2).replace(/\\/g, '/')}`].map((s) => s.toLowerCase());
+  const shown = [];
+  for (const line of fs.readFileSync(transcript, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    const m = JSON.parse(line);
+    if (m.type !== 'assistant' || !Array.isArray(m.message?.content)) continue;
+    for (const b of m.message.content) {
+      const text = b.type === 'text' ? b.text : b.type === 'tool_use' && typeof b.input?.command === 'string' ? b.input.command : undefined;
+      if (text && forms.some((f) => text.toLowerCase().includes(f))) shown.push(text.replace(/\s+/g, ' ').slice(0, 160));
+    }
+  }
+  return shown;
 }
 
 /** Environment of the demo's VS Code, inherited by its terminal and the Claude Code in it. */
@@ -977,6 +1000,12 @@ try {
         .find((f) => String(f).endsWith('.jsonl') && String(f).split(/[\\/]/).length === 2) // <project>/<session>.jsonl, not a subagent's
     : undefined;
   if (session) fs.copyFileSync(path.join(CLAUDE_DIR, 'projects', String(session)), path.join(WORK, 'claude-session.jsonl'));
+  const shown = recorded && session ? homeShown(path.join(WORK, 'claude-session.jsonl')) : [];
+  if (shown.length) {
+    log(`FAIL: the take shows your home folder, which holds your username:\n  ${shown.join('\n  ')}`);
+    log(`Not encoded. The frames stay in ${WORK}: --encode-only encodes them anyway.`);
+    failed = true;
+  }
   for (const f of ['make_figure.py', 'paper.tex']) {
     const changed = fs.existsSync(path.join(WS, f)) && fs.readFileSync(path.join(WS, f), 'utf8') !== fs.readFileSync(path.join(FIXTURES, f), 'utf8');
     if (recorded) log(`${f}: ${changed ? 'edited' : 'NOT edited'}`);
